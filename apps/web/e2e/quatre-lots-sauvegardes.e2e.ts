@@ -61,7 +61,10 @@ test("NOTE : saisie corrigée après quota, réessai et rechargement sans doublo
   expect(stock[0].prix).toBeUndefined();
 
   await page.reload();
-  const apresReload = await ouvrirCommande(page, "NOTE", "notes");
+  // La fenêtre ouverte est restaurée au démarrage. Une commande pendant son chargement
+  // différé la refermerait avant que son contenu ne soit monté.
+  const apresReload = page.locator('[data-window-id="notes"]');
+  await expect(apresReload).toBeVisible();
   await expect(apresReload.getByText("version corrigée")).toHaveCount(1);
 });
 
@@ -94,7 +97,10 @@ test("EXPY : création corrigée après quota, réessai et rechargement sans dou
   await expect(expyReouvert.getByPlaceholder("Note (optionnel)")).toHaveValue("");
 
   await page.reload();
-  const apresReload = await ouvrirCommande(page, "EXPY", "expy");
+  // La fenêtre ouverte est restaurée au démarrage. Une commande pendant son chargement
+  // différé la refermerait avant que son contenu ne soit monté.
+  const apresReload = page.locator('[data-window-id="expy"]');
+  await expect(apresReload).toBeVisible();
   await expect(apresReload.getByText("BTCUSDT")).toHaveCount(1);
 
   await page.evaluate(() => { (window as FenetreTest).axiomFailSave = true; Date.now = () => 1_800_000_000_000; });

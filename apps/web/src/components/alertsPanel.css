@@ -1,0 +1,129 @@
+/* Colonne de suivi. Les badges et messages détaillés gardent leurs couleurs sémantiques. */
+.alertes-suivi {
+  --alerte-fond: color-mix(in srgb, var(--bg) 70%, var(--surface));
+  --alerte-choix: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --alerte-bord: color-mix(in srgb, var(--text) 8%, var(--border));
+  --alerte-cible: 34px;
+  font: 510 12px/1.45 Inter, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  min-width: 0;
+  padding: 0 12px 14px;
+}
+.alertes-suivi :is(button, input, select):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.alertes-entete, .alerte-titre, .alerte-options, [data-raccourcis-prix] > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.alertes-entete { color: var(--text-dim); }
+.alertes-entete button {
+  min-height: var(--alerte-cible);
+  border-radius: 6px;
+  padding: 0 4px;
+  font-weight: 570;
+}
+.alertes-entete button:first-child { color: var(--accent); }
+.alertes-entete .alertes-historique { display: flex; align-items: center; gap: 5px; }
+.alertes-suivi button:enabled:hover, .alertes-historique[aria-expanded=true] { color: var(--accent); background: var(--alerte-choix); }
+.alertes-suivi [data-journal-alerte] { padding-block: 5px; border-bottom: 1px solid var(--border); }
+.alertes-suivi [data-journal-alerte] button { min-height: var(--alerte-cible); }
+.alertes-filtres, [data-raccourcis-prix] [role=group] {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 3px;
+}
+.alertes-filtres {
+  margin: 4px 0 10px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--alerte-fond);
+  border: 1px solid var(--border);
+}
+.alertes-filtres button {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  min-height: 51px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 520;
+}
+.alertes-filtres strong { font-size: 16px; font-weight: 640; color: var(--text); }
+.alertes-filtres [aria-pressed=true] { color: var(--accent); background: var(--alerte-choix); }
+.alertes-filtres [aria-pressed=true] strong { color: inherit; }
+.alertes-liste { max-height: min(360px, 50dvh); overflow-y: auto; scrollbar-width: thin; }
+.alerte-ligne {
+  padding: 9px 10px 5px;
+  background: var(--alerte-fond);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.alerte-ligne + .alerte-ligne { margin-top: 7px; }
+.alerte-detail {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  border-radius: 5px;
+}
+.alerte-titre strong, .alerte-creation h3 { color: var(--text); font-size: 13px; font-weight: 640; }
+.alerte-etat { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.alerte-detail [data-etat-alerte] { font-weight: 560; font-size: 11px; }
+.alerte-detail span.text-\[10px\] { font-size: 11px; }
+.alerte-detail [data-libelle-alerte] { display: block; font-size: 12px; }
+.alerte-etat [data-etat-alerte] { background: var(--surface); border-radius: 6px; padding: 2px 6px; }
+.alerte-ligne:not([data-gestion="Activées"]) [data-etat-alerte] { color: var(--text-dim); }
+.alerte-ligne[data-gestion="Expirées"] [data-etat-alerte] { color: var(--ui-amber); }
+.alerte-ecart { font-size: 12px; font-weight: 570; color: var(--accent); }
+.alerte-actions { display: flex; align-items: center; gap: 4px; margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; flex-wrap: wrap; }
+.alerte-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--alerte-cible);
+  min-height: var(--alerte-cible);
+  gap: 5px;
+  border-radius: 6px;
+  padding: 2px 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.alerte-actions .alerte-supprimer { margin-left: auto; }
+.alerte-actions .alerte-supprimer:is(:hover,:focus,[aria-label^="Confirmer"]) { color: var(--down); background: color-mix(in srgb, var(--down) 9%, transparent); }
+.alerte-creation { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-top: 9px; padding-top: 11px; border-top: 1px solid var(--border); }
+.alerte-options label { font-size: 11px; min-height: var(--alerte-cible); flex-wrap: wrap; }
+.alerte-creation > [role=alert] { font-size: 12px; }
+.alerte-creation :is(input:not([type=checkbox]), select, button) {
+  min-height: var(--alerte-cible);
+  min-width: 0;
+  border-radius: 7px;
+  border-color: var(--alerte-bord);
+  font-size: 12px;
+}
+.alerte-creation input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
+.alerte-creation input[placeholder=Niveau] { font-weight: 620; }
+.alerte-creation [data-ajouter-alerte], .alerte-creation [data-ajouter-alerte]:enabled:hover {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: none;
+  min-height: max(38px,var(--alerte-cible));
+  font-weight: 640;
+}
+.alerte-creation [data-ajouter-alerte]:enabled:hover { filter: brightness(1.08); }
+[data-raccourcis-prix] > div:first-child { color: var(--text-dim); font-size: 11px; margin: 3px 0 6px; }
+[data-raccourcis-prix] strong { color: var(--text); font-size: 13px; }
+[data-raccourcis-prix] button { background: color-mix(in srgb, currentColor 8%, var(--surface)); color: var(--down); font-weight: 580; }
+[data-raccourcis-prix] button:nth-child(n+3) { color: var(--up); }
+@media (pointer: coarse), (max-width: 700px) {
+  .alertes-suivi { --alerte-cible: 44px; }
+  .alerte-creation input:not([type=checkbox]) { font-size: 16px; }
+}

@@ -22,6 +22,12 @@ const icones: Record<string, ComponentProps<typeof TerminalIcon>["name"]> = {
   "Outils": "settings",
 };
 
+const raccourcis = [
+  ["EQS", "Screener", "M3 5h18l-7 8v5l-4 2v-7z"],
+  ["ALRT", "Alertes", "M6 10a6 6 0 0 1 12 0c0 5 2 5 2 7H4c0-2 2-2 2-7M10 20a2.5 2.5 0 0 0 4 0M12 2v2"],
+  ["EXPY", "Journal", "M5 18V5a2 2 0 0 1 2-2h12v14H7a2 2 0 0 0 0 4h12M18 17v4M9 8h6M9 12h4"],
+] as const;
+
 export default function CatalogueFonctions({ sections, estNeuve, fermer }: Props) {
   const mobile = useMobileLayout();
   const [recherche, rechercher] = useState("");
@@ -62,6 +68,23 @@ export default function CatalogueFonctions({ sections, estNeuve, fermer }: Props
           onChange={(e) => rechercher(e.target.value)} onKeyDown={surTouche} />
         <span role="status">{nombre} <span>fonction{nombre === 1 ? "" : "s"}</span></span>
       </label>
+      {!famille && !terme && (
+        <div className="fonctions-rapides" role="group" aria-label="Accès rapides">
+          {raccourcis.map(([code, nom, trace]) => {
+            const entree = sections.flatMap(s => s.entrees).find(f => f.mnemonique === code);
+            return entree && (
+              <button key={code} type="button" onClick={() => { entree.ouvrir(); fermer(); }}>
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={trace} />
+                </svg>
+                {nom}
+                {!mobile && <kbd aria-hidden="true">{code}</kbd>}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="fonctions-contenu">
         {mobile ? (
           <select aria-label="Famille de fonctions" value={famille} onChange={(e) => choisir(e.target.value)}>

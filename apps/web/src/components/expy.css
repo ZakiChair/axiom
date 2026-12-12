@@ -1,0 +1,179 @@
+/* La largeur de la fenêtre, pas celle du terminal, guide les changements de grille. */
+.expy-journal {
+  container-type: inline-size;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  flex: 1;
+  min-height: 0;
+  padding: 13px 15px;
+  color: var(--text);
+  font: 475 12px/1.45 Inter, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.expy-journal > * + *, .expy-historique article + article { margin-top: 12px; }
+.expy-journal :is(b, strong) { font-weight: 625; }
+.expy-journal :is(small, .expy-dates) { font-size: 11px; color: var(--text-dim); }
+.expy-actions, .expy-ligne, .expy-effectifs, .expy-prix {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.expy-ligne { justify-content: space-between; gap: 4px 8px; }
+.expy-ligne > span { color: var(--text-dim); font-size: 11.5px; }
+.expy-ligne > strong { font-size: 13px; }
+.expy-journal :is(input, textarea, select), .expy-journal button, .expy-actions > button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.expy-journal button:enabled:hover, .expy-actions button:enabled:hover {
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+}
+.expy-journal button:disabled { opacity: .5; }
+.expy-journal button.expy-principal, .expy-actions > button.expy-principal {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 630;
+  padding-inline: 14px;
+}
+.expy-actions > button.expy-principal:enabled:hover, .expy-journal button.expy-principal:enabled:hover {
+  background: color-mix(in srgb, var(--accent) 87%, var(--text)); color: var(--accent-ink);
+}
+.expy-journal :is(input, textarea, select) { width: 100%; background: var(--bg); }
+.expy-journal textarea { resize: vertical; }
+.expy-journal label, .expy-saisie > .expy-double { display: grid; gap: 4px; color: var(--text-dim); }
+.expy-vide, .expy-saisie, .expy-courbe, .expy-historique article, .expy-detail, .expy-stats {
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg);
+  padding: 12px;
+}
+.expy-vide {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  padding-block: 32px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 8%, var(--bg)), var(--bg));
+}
+.expy-vide strong { font-size: 16px; }
+.expy-vide p { max-width: 46ch; color: var(--text-dim); line-height: 1.6; }
+.expy-saisie, .expy-filtres, .expy-stats, .expy-extremes, .expy-histogramme {
+  display: grid; gap: 9px; grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.expy-saisie input, .expy-saisie textarea, .expy-saisie [role=group] { background: var(--surface); }
+.expy-saisie [role=group] { display: flex; padding: 2px; border-radius: 8px; }
+.expy-saisie [role=group] button { flex: 1; border: 0; min-height: 29px; }
+.expy-saisie button[aria-pressed=true] { background: var(--window-select); color: var(--accent); }
+.expy-plein, .expy-filtres small { grid-column: 1 / -1; }
+.expy-double { grid-column: span 2; }
+.expy-saisie details label { margin: 5px 0; }
+.expy-saisie details summary { cursor: pointer; color: var(--accent); }
+.expy-filtres { gap: 6px; }
+.expy-commandes-filtres { display: none; }
+.expy-filtres [type=search] { grid-column: span 2; }
+.expy-performance { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
+.expy-effectifs { color: var(--text-dim); gap: 4px 14px; font-size: 11.5px; }
+.expy-effectifs strong { color: var(--text); }
+.expy-stats { gap: 1px; background: var(--border); padding: 0; overflow: hidden; }
+.expy-stats > div { padding: 10px 11px; background: var(--bg); }
+.expy-stats dt { color: var(--text-dim); font-size: 11.5px; }
+.expy-stats dd { margin-top: 3px; font-size: 17px; font-weight: 620; letter-spacing: -.02em; }
+.expy-courbe { padding: 10px 13px; }
+.expy-courbe .expy-ligne:last-child strong { color: var(--accent); }
+.expy-trace {
+  position: relative;
+  margin: 21px 7px 21px 46px;
+  height: clamp(96px, 19cqi, 180px);
+  touch-action: pan-y;
+  cursor: crosshair;
+  user-select: none;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 1px), color-mix(in srgb, var(--border) 65%, transparent) calc(20% - 1px) 20%);
+}
+.expy-trace svg { position: absolute; width: 100%; height: 100%; overflow: visible; z-index: 1; }
+.expy-trace > div { position: absolute; width: 100%; border-top: 1px solid var(--border); }
+.expy-trace > div.origine { border-top: 1px dashed var(--text-dim); }
+.expy-trace > div span {
+  position: absolute;
+  right: calc(100% + 7px);
+  transform: translateY(-55%);
+  font-size: 10.5px;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.expy-trace i { position: absolute; height: 100%; border-left: 1px solid var(--accent); opacity: .6; }
+.expy-trace b {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  z-index: 2;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--window-select);
+}
+.expy-detail { padding: 8px 11px; }
+.expy-detail summary { cursor: pointer; font-weight: 550; }
+.expy-detail[open] > * + * { margin-top: 10px; }
+.expy-detail p, .expy-aide { color: var(--text-dim); }
+.expy-extremes, .expy-histogramme { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.expy-extremes span { display: flex; justify-content: space-between; flex-wrap: wrap; }
+.expy-histogramme { gap: 2px 18px; font-size: 11px; }
+.expy-histogramme > div { display: grid; align-items: center; gap: 6px; grid-template-columns: 72px 1fr auto; }
+.expy-histogramme i { background: var(--accent); height: 6px; border-radius: 2px; }
+.expy-historique article { padding: 8px 12px; margin-top: 7px; }
+.expy-historique article > * + * { margin-top: 5px; }
+.expy-historique .expy-instrument { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; }
+.expy-instrument strong, .expy-historique .expy-ligne b { font-size: 13px; }
+.expy-instrument span, .expy-dates span { background: var(--surface); color: var(--text-dim); border-radius: 5px; padding: 3px 6px; }
+.expy-dates span { display: inline-block; margin-left: 5px; }
+.expy-prix { gap: 4px 13px; color: var(--text-dim); }
+.expy-prix b { color: var(--text); }
+.expy-note { flex: 0 0 100%; white-space: pre-wrap; border-left: 2px solid var(--accent); padding-left: 9px; margin: 4px 0; }
+.expy-annotation { flex: 0 0 100%; }
+.expy-actions > input { flex: 1 1 95px; }
+.expy-actions > button.expy-supprimer { color: var(--text-dim); margin-left: auto; background: transparent; border-color: transparent; }
+.expy-actions > button.expy-supprimer:hover, .expy-actions > button[aria-label^=Confirmer] { color: var(--down); }
+.axiom-mobile .expy-journal { padding: 10px; }
+.axiom-mobile :is(.expy-journal, .expy-actions) button { min-height: 42px; }
+.axiom-mobile .expy-journal textarea { font-size: 16px; }
+@container (max-width: 535px) {
+  .expy-saisie, .expy-filtres, .expy-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .expy-filtres [type=search] { grid-column: auto; }
+  .expy-commandes-filtres { display: flex; gap: 6px; }
+  .expy-commandes-filtres > button:first-child { flex: 1; color: var(--accent); background: var(--window-select); }
+  .expy-commandes-filtres button span { margin-left: 8px; }
+  .expy-filtres { margin-top: 8px; }
+  .expy-filtres[data-ouvert=false], .expy-filtres > button { display: none; }
+  .expy-stats dd { font-size: 15px; }
+  .expy-histogramme, .expy-extremes { grid-template-columns: minmax(0,1fr); }
+}
+@container (max-width: 340px) {
+  .expy-actions { gap: 4px; }
+  .expy-actions > button { padding-inline: 6px; }
+  .expy-filtres [type=search] { grid-column: 1 / -1; }
+  .expy-filtres [aria-label=Tag] { grid-column: 1 / -1; }
+  .expy-journal .expy-actions > button.expy-supprimer { margin-left: 0; }
+}
+/* Sur les petits téléphones, garder le tracé dans la première vue du tiroir. */
+@media (max-width: 360px) {
+  .axiom-mobile [data-window-id=expy] .axiom-entete-fenetre { padding-block: 6px; }
+  .axiom-mobile [data-window-id=expy] .axiom-entete-fenetre > div:first-child { display: none; }
+  .axiom-mobile [data-window-id=expy] .axiom-entete-fenetre > div:last-child,
+  .axiom-mobile [data-window-id=expy] .axiom-entete-fenetre .expy-actions { width: 100%; }
+  .axiom-mobile [data-window-id=expy] .axiom-entete-fenetre button { flex: 1; }
+  .axiom-mobile .expy-journal > * + * { margin-top: 7px; }
+  .axiom-mobile .expy-performance { gap: 6px; }
+  .axiom-mobile .expy-stats > div { padding: 6px 9px; }
+  .axiom-mobile .expy-courbe { padding: 8px; }
+  .axiom-mobile .expy-trace { height: 77px; margin-block: 15px; }
+}

@@ -42,6 +42,7 @@ import {
 } from "../data/screenerRegles";
 import { refSymbolStore } from "../store/refSymbol";
 import { LigneCondition } from "./ScreenerWindowConditions";
+import { ScreenerMarche } from "./ScreenerMarche";
 import {
   ouvrirSetupDansChart,
   signauxStore,
@@ -661,17 +662,19 @@ export function ScreenerWindow() {
       />
 
       {/* Bascule Filtres / Signaux / Nouveaux tokens — l'état vit dans signauxStore (la commande SIG le force). */}
-      <div className="px-4 pt-3">
+      <div className="eqs-vues px-4 pt-3">
         <Segmente
           options={[
             { id: "filtres", label: "Filtres" },
             { id: "signaux", label: "Signaux" },
-            { id: "nouveaux", label: "Nouveaux tokens & contrats" },
+            { id: "nouveaux", label: "Nouveaux tokens", title: "Nouveaux tokens & contrats" },
           ] as const}
           actif={vue}
           onChange={setVue}
         />
       </div>
+
+      {vue === "filtres" && <ScreenerMarche />}
 
       {vue !== "nouveaux" && (
         <div className="px-4 pt-3">

@@ -15,6 +15,7 @@
  * de Phase 2) ; ce store n'est qu'un conteneur d'état + un journal.
  */
 import { createStore } from "zustand/vanilla";
+import { normalizeMarketSymbol } from "./market";
 import { echeanceAlerteValide, METRIQUES_ONCHAIN_ALERTE, validerComposite, type AlertDef, type Condition, type Declenchement, type SensCroisement } from "@axiom/alerts";
 import type { ExchangeId, Timeframe } from "@axiom/types";
 import { daemonPret, kvPut, miroiterTravailPersonnel } from "../data/daemon";
@@ -54,7 +55,7 @@ export function alertePrixAuNiveau(
   message?: string,
 ): NouvelleAlerte {
   return {
-    symbol: symbol.toUpperCase(),
+    symbol: normalizeMarketSymbol(symbol),
     source,
     condition: { type: "prix-croise", niveau, sens },
     ...(message !== undefined ? { message } : {}),
@@ -223,7 +224,7 @@ export const alertsStore = createStore<AlertsState>((set, get) => ({
         ...s.defs,
         {
           id: genId(),
-          symbol: a.symbol.toUpperCase(),
+          symbol: normalizeMarketSymbol(a.symbol),
           source: a.source,
           condition: a.condition,
           timeframe: a.timeframe,

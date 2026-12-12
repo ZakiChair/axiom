@@ -86,6 +86,9 @@ test("succès, échec, actualisation manuelle : date réelle conservée puis nou
 });
 
 test("08:00 UTC : retire la grosse échéance même quand le réseau ne répond plus", async ({ page }) => {
+  // Garder l'échéance active pendant toute l'ouverture, même à froid.
+  const margeOuverture = 30_000;
+  await page.clock.setSystemTime(NOW - margeOuverture);
   let bloquer = false;
   let liberer: (() => void) | undefined;
   const attente = new Promise<void>((resolve) => { liberer = resolve; });
@@ -102,7 +105,7 @@ test("08:00 UTC : retire la grosse échéance même quand le réseau ne répond 
   const table = f.getByRole("table", { name: "Expositions par échéance" });
   await expect(table).toContainText("$13.50M");
   bloquer = true;
-  await page.clock.fastForward(6_000);
+  await page.clock.fastForward(margeOuverture + 6_000);
   await expect(table).not.toContainText("$13.50M");
   await expect(table).toContainText("$1.50M");
   await expect(f.getByLabel("Échéance").locator("option")).toHaveCount(1);

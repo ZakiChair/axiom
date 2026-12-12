@@ -20,7 +20,7 @@ import { vueCourbe } from "../lib/vueCourbe";
 import { createStore } from "zustand/vanilla";
 import { EXCHANGE_IDS, type ExchangeId, type Timeframe } from "@axiom/types";
 import { SUPPORTED_TIMEFRAMES, supportedTimeframesFor, timeframeProche } from "../data/adapters";
-import { exchangeForSymbol, normalizeMarketSymbol } from "./market";
+import { exchangeForSymbol, marketStore, normalizeMarketSymbol } from "./market";
 import { parseSyntheticSymbol } from "../data/synthetic";
 import { estSymboleCapitalisation, resoudreSerieAutonome } from "../data/mcap";
 
@@ -95,7 +95,8 @@ export interface ChartLayoutState {
 const STORAGE_KEY = "axiom:chartLayout:v1";
 
 /** Forme persistée (sous-ensemble sérialisable de l'état). */
-interface Persisted {
+export interface ChartLayoutSnapshot {
+  focus: number;
   layout: ChartLayoutMode;
   slots: [SlotConfig, SlotConfig, SlotConfig];
   linked: boolean;
@@ -154,33 +155,45 @@ export function sanitizeSlotConfig(raw: unknown, fallback: SlotConfig): SlotConf
   return { exchange, symbol, timeframe };
 }
 
-/** Lecture tolérante de l'état persisté (localStorage indispo / JSON corrompu → défauts). */
-function hydrate(): Persisted {
-  const base: Persisted = {
-    layout: "1", slots: DEFAULT_SLOTS, linked: false,
+/** Même validation pour la grille locale et les espaces importés. Une grille
+ * absente ou d'une version inconnue ne remplace pas celle de la session. */
+export function readLayout(raw: unknown, fallback?: ChartLayoutMode): ChartLayoutSnapshot | undefined {
+  const p = (raw ?? {}) as Partial<ChartLayoutSnapshot>;
+  const layout = p.layout && LAYOUT_MODES.includes(p.layout) ? p.layout : fallback;
+  if (!layout) return;
+  const slots = Array.isArray(p.slots) ? p.slots : [];
+  return {
+    layout,
+    focus: typeof p.focus === "number" && Number.isInteger(p.focus) ? clampFocus(p.focus, layout) : 0,
+    slots: [
+      sanitizeSlotConfig(slots[0], DEFAULT_SLOTS[0]),
+      sanitizeSlotConfig(slots[1], DEFAULT_SLOTS[1]),
+      sanitizeSlotConfig(slots[2], DEFAULT_SLOTS[2]),
+    ],
+    linked: p.linked === true,
+    syncTimeframe: p.syncTimeframe === true,
+    syncViewport: p.syncViewport === true,
+    syncCrosshair: p.syncCrosshair !== false,
+  };
+}
+
+/** Les slots sont remplacés immuablement par patchSlot. Le focus appartient à
+ * l'espace nommé, la session ordinaire redémarre toujours sur le maître. */
+export function snapshotLayout(state: ChartLayoutState): ChartLayoutSnapshot {
+  const { layout, slots, linked, syncTimeframe, syncViewport, syncCrosshair, focus } = state;
+  return { layout, slots, linked, syncTimeframe, syncViewport, syncCrosshair, focus };
+}
+
+function hydrate(): ChartLayoutSnapshot {
+  const base: ChartLayoutSnapshot = {
+    layout: "1", slots: DEFAULT_SLOTS, focus: 0, linked: false,
     syncTimeframe: false, syncViewport: false, syncCrosshair: true,
   };
   if (vueCourbe) return base;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return base;
-    const p = JSON.parse(raw) as Record<string, unknown>;
-    const layout =
-      typeof p.layout === "string" && (LAYOUT_MODES as string[]).includes(p.layout)
-        ? (p.layout as ChartLayoutMode)
-        : "1";
-    const slotsRaw = Array.isArray(p.slots) ? p.slots : [];
-    const slots: [SlotConfig, SlotConfig, SlotConfig] = [
-      sanitizeSlotConfig(slotsRaw[0], DEFAULT_SLOTS[0]),
-      sanitizeSlotConfig(slotsRaw[1], DEFAULT_SLOTS[1]),
-      sanitizeSlotConfig(slotsRaw[2], DEFAULT_SLOTS[2]),
-    ];
-    return {
-      layout, slots, linked: p.linked === true,
-      syncTimeframe: p.syncTimeframe === true,
-      syncViewport: p.syncViewport === true,
-      syncCrosshair: typeof p.syncCrosshair === "boolean" ? p.syncCrosshair : true,
-    };
+    // Comme auparavant, conserver les options locales valides même si le mode est illisible.
+    return (raw && readLayout(JSON.parse(raw), "1")) || base;
   } catch {
     return base;
   }
@@ -189,14 +202,7 @@ function hydrate(): Persisted {
 /** Écriture tolérante (quota / mode privé → silencieux). */
 function persist(state: ChartLayoutState): void {
   try {
-    const payload: Persisted = {
-      layout: state.layout,
-      slots: state.slots,
-      linked: state.linked,
-      syncTimeframe: state.syncTimeframe,
-      syncViewport: state.syncViewport,
-      syncCrosshair: state.syncCrosshair,
-    };
+    const { focus: _focus, ...payload } = snapshotLayout(state);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
     /* best-effort : la persistance de la disposition n'est pas bloquante */
@@ -239,13 +245,8 @@ function patchSlot(
 const initial = hydrate();
 
 export const chartLayoutStore = createStore<ChartLayoutState>((set, get) => ({
-  layout: initial.layout,
-  slots: initial.slots,
-  focus: clampFocus(0, initial.layout),
-  linked: initial.linked,
-  syncTimeframe: initial.syncTimeframe,
-  syncViewport: initial.syncViewport,
-  syncCrosshair: initial.syncCrosshair,
+  ...initial,
+  focus: 0,
 
   setLayout: (mode) =>
     set((s) => ({ layout: mode, focus: clampFocus(s.focus, mode) })),
@@ -275,3 +276,24 @@ export const chartLayoutStore = createStore<ChartLayoutState>((set, get) => ({
 
 // Auto-sauvegarde (BASSE fréquence) — même patron que store/theme / store/workspaces.
 if (!vueCourbe) chartLayoutStore.subscribe((state) => persist(state));
+
+/** Une restauration fournit toutes les identités. La traiter comme une saisie
+ * écraserait les unités qui diffèrent car non proposées par un autre marché. */
+export let restaurationGrille = false;
+let dernierEtatRestaure: ChartLayoutState | undefined;
+
+export function restaurerGrille(maitre: SlotConfig, grille: ChartLayoutSnapshot) {
+  restaurationGrille = true;
+  try {
+    marketStore.getState().setMarket(maitre);
+    chartLayoutStore.setState(grille);
+    dernierEtatRestaure = chartLayoutStore.getState();
+  } finally {
+    restaurationGrille = false;
+  }
+}
+
+/** Le module de synchronisation peut arriver après la restauration. */
+export function grilleDejaRestauree(etat: ChartLayoutState) {
+  return etat === dernierEtatRestaure;
+}

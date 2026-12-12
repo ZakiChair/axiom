@@ -126,6 +126,7 @@ const SOURCES_GREFFEES: Record<string, readonly Commande[]> = {
  * par le test « aucun mnémonique inline inconnu » (scan des sources) plus bas.
  */
 const MIROIR_COMMANDES_INLINE: { id: string; mnemonique: string; source: string }[] = [
+  { id: "vue:focus", mnemonique: "FOCUS", source: "App.tsx (inline)" },
   { id: "layout:1", mnemonique: "GRID1", source: "App.tsx (inline)" },
   { id: "layout:2h", mnemonique: "GRID2", source: "App.tsx (inline)" },
   { id: "layout:2v", mnemonique: "GRID2V", source: "App.tsx (inline)" },

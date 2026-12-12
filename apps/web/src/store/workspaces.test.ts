@@ -30,6 +30,9 @@ vi.mock("../store/theme", async () => {
 });
 
 import { marketStore } from "./market";
+import { demarrerSyncTimeframes } from "./chart-sync-timeframes";
+import { chartLayoutStore, snapshotLayout } from "./chart-layout";
+import { chartStyleStore } from "./chartStyle";
 import { indicatorsStore } from "./indicators";
 import { compareStore } from "./compare";
 import { orderflowStore } from "./orderflow";
@@ -92,6 +95,8 @@ function parNom(name: string) {
 beforeEach(() => {
   installMockLocalStorage();
   marketStore.setState({ exchange: "binance", symbol: "BTCUSDT", timeframe: "1m", candles: [] });
+  chartLayoutStore.setState(chartLayoutStore.getInitialState());
+  chartStyleStore.setState({ mode: "candles" });
   indicatorsStore.setState({ indicators: [] });
   compareStore.getState().clear();
   orderflowStore.getState().setEnabled(false);
@@ -105,10 +110,91 @@ beforeEach(() => {
   workspacesStore.setState({
     workspaces: [{ id: DEFAULT_WORKSPACE_ID, name: "Défaut", content: contenuVierge() }],
     currentId: DEFAULT_WORKSPACE_ID,
+    erreurStockage: false,
   });
 });
 
 describe("workspacesStore — enregistrer / appliquer", () => {
+  it.each([false, true])("préserve des unités incompatibles même si le graphique secondaire est actif (démarrage différé %s)", (differe) => {
+    const grille = chartLayoutStore.getState();
+    grille.setLayout("2h");
+    grille.setSlotMarket(1, { exchange: "bybit", symbol: "ETHUSDT", timeframe: "1m" });
+    let arreter = demarrerSyncTimeframes();
+    try {
+      grille.setSyncOption("syncTimeframe", true);
+      marketStore.getState().setTimeframe("12M");
+      grille.setFocus(1);
+      expect(chartLayoutStore.getState().slots[0].timeframe).toBe("1m");
+      workspacesStore.getState().saveAs("Deux sources");
+      grille.setSyncOption("syncTimeframe", false);
+      marketStore.getState().setTimeframe("1h");
+      if (differe) arreter();
+      workspacesStore.getState().apply(parNom("Deux sources")!.id, true);
+      if (differe) arreter = demarrerSyncTimeframes();
+      expect(marketStore.getState().timeframe).toBe("12M");
+      expect(chartLayoutStore.getState().slots[0].timeframe).toBe("1m");
+      expect(chartLayoutStore.getState().focus).toBe(1);
+      grille.setSlotTimeframe(1, "4h");
+      expect(marketStore.getState().timeframe).toBe("4h");
+    } finally {
+      arreter();
+    }
+  });
+
+  it("signale le refus d’écriture, conserve la session et réessaie tout au prochain changement", () => {
+    const cle = "axiom:workspaces:v1";
+    const ws = workspacesStore.getState();
+    ws.saveAs("Ancien");
+    const premier = workspacesStore.getState().currentId;
+    const avant = localStorage.getItem(cle);
+    const ecrire = localStorage.setItem;
+    const stockage = vi.spyOn(localStorage, "setItem").mockImplementation((k, valeur) => {
+      if (k === cle) throw new DOMException("Stockage plein", "QuotaExceededError");
+      ecrire(k, valeur);
+    });
+    try {
+      ws.saveAs("Suivi");
+      const id = workspacesStore.getState().currentId;
+      expect(workspacesStore.getState().erreurStockage).toBe(true);
+      ws.rename(id, "Analyse");
+      chartLayoutStore.getState().setLayout("2h");
+      ws.updateCurrent();
+      expect(parNom("Analyse")?.content.chartLayout?.layout).toBe("2h");
+      ws.remove(premier);
+      expect(parNom("Ancien")).toBeUndefined();
+      ws.apply(DEFAULT_WORKSPACE_ID);
+      expect(workspacesStore.getState().currentId).toBe(DEFAULT_WORKSPACE_ID);
+      expect(workspacesStore.getState().erreurStockage).toBe(true);
+      expect(localStorage.getItem(cle)).toBe(avant);
+    } finally {
+      stockage.mockRestore();
+    }
+    ws.saveAs("Autre");
+    expect(workspacesStore.getState().erreurStockage).toBe(false);
+    const resultat = JSON.parse(localStorage.getItem(cle) ?? "{}");
+    expect(resultat.workspaces.map((w: { name: string }) => w.name)).toEqual(["Défaut", "Analyse", "Autre"]);
+    expect(resultat).not.toHaveProperty("erreurStockage");
+  });
+
+  it("actualise uniquement l’espace nommé actif même si deux anciens noms coïncident", () => {
+    const ws = workspacesStore.getState();
+    ws.saveAs("Suivi");
+    const premier = workspacesStore.getState().currentId;
+    ws.saveAs("Autre");
+    const second = workspacesStore.getState().currentId;
+    ws.rename(second, "Suivi");
+    chartLayoutStore.getState().setLayout("2v");
+    chartStyleStore.getState().setMode("line");
+    ws.updateCurrent();
+    expect(workspacesStore.getState().currentId).toBe(second);
+    ws.apply(premier);
+    expect(chartLayoutStore.getState().layout).toBe("1");
+    expect(chartStyleStore.getState().mode).toBe("candles");
+    ws.apply(second);
+    expect(chartLayoutStore.getState().layout).toBe("2v");
+    expect(chartStyleStore.getState().mode).toBe("line");
+  });
+
   it("restaure l’état masqué d’un calque sans supprimer sa configuration", () => {
     const indicateur = { defId: "ema", instanceId: "courte", couleurIdx: 3, params: { length: 22 }, masque: true };
     indicatorsStore.getState().setAll([indicateur]);
@@ -251,6 +337,62 @@ describe("workspacesStore — renommer / supprimer", () => {
 });
 
 describe("workspacesStore — validation au chargement", () => {
+  it("retrouve les trois marchés secondaires, les liaisons, le focus et le tracé après rechargement", async () => {
+    const ws = workspacesStore.getState();
+    const grille = chartLayoutStore.getState();
+    grille.setLayout("2x2");
+    grille.setSlotMarket(1, { exchange: "binance", symbol: "DOGEUSDT", timeframe: "4h" });
+    grille.setSlotMarket(2, { exchange: "twelvedata", symbol: "SPY", timeframe: "1d" });
+    grille.setSlotMarket(3, { exchange: "hyperliquid", symbol: "ETH-PERP", timeframe: "1h" });
+    grille.setSyncOption("syncViewport", true);
+    grille.setSyncOption("syncTimeframe", true);
+    grille.setSyncOption("syncCrosshair", false);
+    grille.setFocus(3);
+    grille.toggleLinked();
+    chartStyleStore.getState().setMode("line");
+    const attendue = snapshotLayout(chartLayoutStore.getState());
+    ws.saveAs("Suivi");
+    const id = workspacesStore.getState().currentId;
+    grille.setLayout("1");
+    grille.setSlotSymbol(1, "BTCUSDT");
+    grille.toggleLinked();
+    chartStyleStore.getState().setMode("candles");
+    ws.saveAs("Solo");
+
+    vi.resetModules();
+    const { workspacesStore: restaure } = await import("./workspaces");
+    const { chartLayoutStore: disposition } = await import("./chart-layout");
+    const { chartStyleStore: style } = await import("./chartStyle");
+    expect(disposition.getState().layout).toBe("1");
+    const changement = vi.fn();
+    disposition.subscribe(changement);
+    restaure.getState().apply(id);
+    expect(changement).toHaveBeenCalledTimes(1);
+    expect(snapshotLayout(disposition.getState())).toEqual(attendue);
+    expect(style.getState().mode).toBe("line");
+    expect(localStorage.getItem("axiom:chartStyle:v1")).toBe("line");
+  });
+
+  it.each([{}, { chartLayout: { layout: "16" }, chartMode: "inconnu" }])(
+    "un ancien espace ou un format inconnu préserve la grille et le tracé (%j)", async options => {
+      localStorage.setItem("axiom:workspaces:v1", JSON.stringify({
+        workspaces: [{ id: "ancien", name: "Ancien", content: { ...options, symbol: "ETHUSDT" } }],
+      }));
+      vi.resetModules();
+      const { workspacesStore: restaure } = await import("./workspaces");
+      const { chartLayoutStore: disposition } = await import("./chart-layout");
+      const { chartStyleStore: style } = await import("./chartStyle");
+      disposition.getState().setLayout("2h");
+      disposition.getState().setFocus(1);
+      disposition.getState().setSyncOption("syncViewport", true);
+      style.getState().setMode("line");
+      const initial = disposition.getState();
+      restaure.getState().apply("ancien");
+      expect(disposition.getState()).toBe(initial);
+      expect(style.getState().mode).toBe("line");
+    }
+  );
+
   it("conserve chaque thème après sauvegarde, rechargement et application de son espace", async () => {
     for (const theme of THEMES) {
       themeStore.getState().setTheme(theme);
@@ -420,6 +562,23 @@ describe("workspacesStore — re-clamp de la géométrie à l'apply", () => {
     // Re-clampée : entièrement contenue dans le workspace courant, pas seulement un bord.
     expect(fenetre?.x).toBeLessThanOrEqual(workspace.x + workspace.width - (fenetre?.width ?? 0));
     expect(fenetre?.y).toBeLessThanOrEqual(workspace.y + workspace.height - (fenetre?.height ?? 0));
+  });
+
+  it("un preset métier préserve la vue libre de départ dans Défaut", () => {
+    marketStore.getState().setTimeframe("15m");
+    chartLayoutStore.getState().setLayout("2v");
+    chartStyleStore.getState().setMode("line");
+    const avant = windowManagerStore.getState().windows;
+    appliquerPresetMetier("preset-chasse-alpha");
+    expect(marketStore.getState().timeframe).toBe("4h");
+    chartLayoutStore.getState().setLayout("1");
+    chartStyleStore.getState().setMode("candles");
+    workspacesStore.getState().apply(DEFAULT_WORKSPACE_ID);
+    expect(marketStore.getState().timeframe).toBe("15m");
+    expect(revenueStore.getState().enabled).toBe(false);
+    expect(chartLayoutStore.getState().layout).toBe("2v");
+    expect(chartStyleStore.getState().mode).toBe("line");
+    expect(windowManagerStore.getState().windows["screener"]?.open).toBe(avant["screener"]?.open);
   });
 
   it("appliquerPresetMetier ouvre les fenêtres du preset, les lie au même groupe couleur et enregistre le workspace", () => {

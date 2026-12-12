@@ -25,6 +25,8 @@
 import { createStore } from "zustand/vanilla";
 import { EXCHANGE_IDS, type ExchangeId, type Timeframe } from "@axiom/types";
 import { marketStore } from "./market";
+import { chartLayoutStore, readLayout, restaurerGrille, snapshotLayout, type ChartLayoutSnapshot } from "./chart-layout";
+import { chartStyleStore, type ChartMode } from "./chartStyle";
 import { indicatorsStore, migratePersistedIndicators, type ActiveIndicator } from "./indicators";
 import { compareStore } from "./compare";
 import { orderflowStore } from "./orderflow";
@@ -53,6 +55,9 @@ export interface WorkspaceContent {
   exchange: ExchangeId;
   symbol: string;
   timeframe: Timeframe;
+  /** Absents des anciens espaces : préserver alors la grille et le tracé actuels. */
+  chartLayout?: ChartLayoutSnapshot;
+  chartMode?: ChartMode;
   indicators: ActiveIndicator[];
   orderflow: boolean;
   volumeProfile: boolean;
@@ -85,6 +90,8 @@ function snapshot(): WorkspaceContent {
     exchange: m.exchange,
     symbol: m.symbol,
     timeframe: m.timeframe,
+    chartLayout: snapshotLayout(chartLayoutStore.getState()),
+    chartMode: chartStyleStore.getState().mode,
     indicators: indicatorsStore.getState().indicators.map((i) => ({
       instanceId: i.instanceId,
       ...(i.masque ? { masque: true } : {}),
@@ -108,8 +115,10 @@ function snapshot(): WorkspaceContent {
 
 /** Applique un contenu de workspace aux stores (via leurs setters — pas de reload). */
 function applyContent(c: WorkspaceContent): void {
-  const m = marketStore.getState();
-  m.setMarket({ exchange: c.exchange, symbol: c.symbol, timeframe: c.timeframe });
+  const marche = { exchange: c.exchange, symbol: c.symbol, timeframe: c.timeframe };
+  if (c.chartLayout) restaurerGrille(marche, c.chartLayout);
+  else marketStore.getState().setMarket(marche);
+  if (c.chartMode) chartStyleStore.getState().setMode(c.chartMode);
   indicatorsStore.getState().setAll(c.indicators);
   orderflowStore.getState().setEnabled(c.orderflow);
   volumeProfileStore.getState().setEnabled(c.volumeProfile);
@@ -128,8 +137,7 @@ function applyContent(c: WorkspaceContent): void {
 }
 
 /** Rafraîchit le contenu du workspace « Défaut » avec l'agencement courant. */
-function majDefautDans(workspaces: Workspace[]): Workspace[] {
-  const content = snapshot();
+function majDefautDans(workspaces: Workspace[], content = snapshot()): Workspace[] {
   return workspaces.map((w) => (w.id === DEFAULT_WORKSPACE_ID ? { ...w, content } : w));
 }
 
@@ -232,6 +240,8 @@ function validateContent(raw: unknown): WorkspaceContent {
       typeof o.priceScale === "string" && (PRICE_SCALES as string[]).includes(o.priceScale)
         ? (o.priceScale as PriceScaleType)
         : "normal",
+    chartLayout: readLayout(o.chartLayout),
+    chartMode: o.chartMode === "line" || o.chartMode === "candles" ? o.chartMode : undefined,
     windowGeometry: validateWindowGeometry(o.windowGeometry),
   };
 }
@@ -275,16 +285,21 @@ function lireInitial(): Persiste {
   }
 }
 
-/** Écriture tolérante (best-effort). */
-function sauvegarder(state: WorkspacesState): void {
+/** Un quota plein ne doit ni bloquer la session, ni annoncer une réussite. */
+function sauvegarder(payload: Persiste): boolean {
+  let valeur: string;
   try {
-    const payload: Persiste = { workspaces: state.workspaces, currentId: state.currentId };
-    const valeur = JSON.stringify(payload);
+    valeur = JSON.stringify(payload);
     localStorage.setItem(STORAGE_KEY, valeur);
+  } catch {
+    return false;
+  }
+  try {
     miroiterTravailPersonnel(STORAGE_KEY, valeur);
   } catch {
-    /* ignore : best-effort */
+    // La copie locale existe même si le miroir facultatif est indisponible.
   }
+  return true;
 }
 
 /** Identifiant court et unique pour un nouveau preset. */
@@ -303,15 +318,19 @@ function uniqueWorkspaceId(workspaces: Workspace[]): string {
 
 export interface WorkspacesState {
   workspaces: Workspace[];
+  /** La dernière écriture a échoué. La prochaine réessaiera avec tous les changements. */
+  erreurStockage: boolean;
   /** Workspace « actif » (pour la mise en évidence + l'auto-maj du Défaut). */
   currentId: string;
   /**
    * Enregistre l'agencement courant sous un nom. Si un preset de MÊME nom existe déjà
    * (hors « Défaut »), il est ÉCRASÉ ; sinon un nouveau preset est créé. Devient courant.
    */
-  saveAs: (name: string) => void;
-  /** Applique un workspace (no-op s'il est déjà courant) ; fige le Défaut si on le quitte. */
-  apply: (id: string) => void;
+  saveAs: (name: string, avantPreset?: WorkspaceContent) => void;
+  /** Actualise le preset courant par son id, même en présence d'anciens homonymes. */
+  updateCurrent: () => void;
+  /** Réappliquer le preset courant exige un choix explicite pour ne pas perdre les modifications. */
+  apply: (id: string, restaurer?: boolean) => void;
   /** Renomme un preset (le « Défaut » garde son nom réservé). */
   rename: (id: string, name: string) => void;
   /** Supprime un preset (« Défaut » indestructible) ; bascule sur Défaut si c'était le courant. */
@@ -320,64 +339,74 @@ export interface WorkspacesState {
 
 const initial = lireInitial();
 
-export const workspacesStore = createStore<WorkspacesState>((set, get) => ({
-  workspaces: initial.workspaces,
-  currentId: initial.currentId,
+export const workspacesStore = createStore<WorkspacesState>((modifier, get) => {
+  // Publier en une seule mutation la vue en mémoire et le résultat de son écriture.
+  function set({ workspaces, currentId = get().currentId }: { workspaces: Workspace[]; currentId?: string }) {
+    const prochain = { workspaces, currentId };
+    modifier({ ...prochain, erreurStockage: !sauvegarder(prochain) });
+  }
 
-  saveAs: (name) => {
-    const label = name.trim();
-    if (label.length === 0) return;
-    const content = snapshot();
-    const { workspaces, currentId } = get();
-    // Enregistrer depuis « Défaut » y fige aussi la session (cohérence de l'auto-maj :
-    // « Défaut » et le nouveau preset reflètent alors la même vue courante).
-    const base = currentId === DEFAULT_WORKSPACE_ID ? majDefautDans(workspaces) : workspaces;
-    const existant = base.find((w) => w.id !== DEFAULT_WORKSPACE_ID && w.name === label);
-    if (existant) {
-      set({
-        workspaces: base.map((w) => (w.id === existant.id ? { ...w, content } : w)),
-        currentId: existant.id,
-      });
-    } else {
-      const id = uniqueWorkspaceId(base);
-      set({ workspaces: [...base, { id, name: label, content }], currentId: id });
-    }
-  },
+  return {
+    ...initial,
+    erreurStockage: false,
 
-  apply: (id) => {
-    const { workspaces, currentId } = get();
-    if (id === currentId) return; // déjà actif : rien à faire (évite d'écraser la vue courante)
-    const cible = workspaces.find((w) => w.id === id);
-    if (!cible) return;
-    // Avant de quitter « Défaut », on y fige la session libre en cours.
-    const nextWorkspaces = currentId === DEFAULT_WORKSPACE_ID ? majDefautDans(workspaces) : workspaces;
-    set({ workspaces: nextWorkspaces, currentId: id });
-    applyContent(cible.content);
-  },
+    saveAs: (name, avantPreset) => {
+      const label = name.trim();
+      if (label.length === 0) return;
+      const content = snapshot();
+      const { workspaces, currentId } = get();
+      // Un preset métier doit conserver dans « Défaut » la vue AVANT la mosaïque.
+      const base = currentId === DEFAULT_WORKSPACE_ID ? majDefautDans(workspaces, avantPreset ?? content) : workspaces;
+      const existant = base.find((w) => w.id !== DEFAULT_WORKSPACE_ID && w.name === label);
+      if (existant) {
+        set({
+          workspaces: base.map((w) => (w.id === existant.id ? { ...w, content } : w)),
+          currentId: existant.id,
+        });
+      } else {
+        const id = uniqueWorkspaceId(base);
+        set({ workspaces: [...base, { id, name: label, content }], currentId: id });
+      }
+    },
 
-  rename: (id, name) => {
-    if (id === DEFAULT_WORKSPACE_ID) return; // nom réservé
-    const label = name.trim();
-    if (label.length === 0) return;
-    set({ workspaces: get().workspaces.map((w) => (w.id === id ? { ...w, name: label } : w)) });
-  },
+    updateCurrent: () => {
+      const { currentId, workspaces } = get();
+      if (currentId === DEFAULT_WORKSPACE_ID) return;
+      set({ workspaces: workspaces.map(w => w.id === currentId ? { ...w, content: snapshot() } : w) });
+    },
 
-  remove: (id) => {
-    if (id === DEFAULT_WORKSPACE_ID) return; // indestructible
-    const { workspaces, currentId } = get();
-    const filtered = workspaces.filter((w) => w.id !== id);
-    if (filtered.length === workspaces.length) return; // id inconnu
-    if (currentId === id) {
-      // On supprimait le preset courant : fige la vue dans « Défaut » et bascule dessus.
-      set({ workspaces: majDefautDans(filtered), currentId: DEFAULT_WORKSPACE_ID });
-    } else {
-      set({ workspaces: filtered, currentId });
-    }
-  },
-}));
+    apply: (id, restaurer) => {
+      const { workspaces, currentId } = get();
+      if (id === currentId && (!restaurer || id === DEFAULT_WORKSPACE_ID)) return;
+      const cible = workspaces.find((w) => w.id === id);
+      if (!cible) return;
+      // Avant de quitter « Défaut », on y fige la session libre en cours.
+      const nextWorkspaces = currentId === DEFAULT_WORKSPACE_ID ? majDefautDans(workspaces) : workspaces;
+      set({ workspaces: nextWorkspaces, currentId: id });
+      applyContent(cible.content);
+    },
 
-// Persistance interne : sauvegarde à chaque changement (basse fréquence).
-workspacesStore.subscribe((state) => sauvegarder(state));
+    rename: (id, name) => {
+      if (id === DEFAULT_WORKSPACE_ID) return; // nom réservé
+      const label = name.trim();
+      if (label.length === 0) return;
+      set({ workspaces: get().workspaces.map((w) => (w.id === id ? { ...w, name: label } : w)) });
+    },
+
+    remove: (id) => {
+      if (id === DEFAULT_WORKSPACE_ID) return; // indestructible
+      const { workspaces, currentId } = get();
+      const filtered = workspaces.filter((w) => w.id !== id);
+      if (filtered.length === workspaces.length) return; // id inconnu
+      if (currentId === id) {
+        // On supprimait le preset courant : fige la vue dans « Défaut » et bascule dessus.
+        set({ workspaces: majDefautDans(filtered), currentId: DEFAULT_WORKSPACE_ID });
+      } else {
+        set({ workspaces: filtered, currentId });
+      }
+    },
+  };
+});
 
 // ─────────────────────────── Presets métiers d'espaces de travail ───────────────────────────
 
@@ -454,6 +483,8 @@ export function appliquerPresetMetier(presetId: string): boolean {
   const preset = PRESETS_METIERS_WORKSPACES.find((p) => p.id === presetId);
   if (!preset) return false;
 
+  const ws = workspacesStore.getState();
+  const avant = ws.currentId === DEFAULT_WORKSPACE_ID ? snapshot() : undefined;
   const m = marketStore.getState();
   m.setMarket({ exchange: "binance", symbol: m.symbol || "BTCUSDT", timeframe: preset.timeframe });
   orderflowStore.getState().setEnabled(preset.orderflow);
@@ -473,6 +504,6 @@ export function appliquerPresetMetier(presetId: string): boolean {
   }
   wm.tileOpenWindows();
 
-  workspacesStore.getState().saveAs(preset.nom);
+  ws.saveAs(preset.nom, avant);
   return true;
 }

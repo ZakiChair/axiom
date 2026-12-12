@@ -1,0 +1,164 @@
+.terminal-workspaces {
+  width: min(432px, 92vw);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  overscroll-behavior: contain;
+}
+.ws-panel {
+  --ws-highlight: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --ws-hover: color-mix(in srgb, var(--text) 7%, var(--surface));
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px;
+  color: var(--text);
+  font: 510 12px/1.35 Inter, system-ui, sans-serif;
+}
+.ws-panel button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 7px;
+  white-space: normal;
+  border-radius: 7px;
+}
+.ws-panel button:hover { color: var(--text); background: var(--ws-hover); }
+.ws-panel :focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.ws-panel svg { flex: none; }
+.ws-panel strong { font-weight: 625; }
+.ws-panel small { display: block; color: var(--text-dim); font-size: 11px; font-weight: 460; }
+.ws-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 13px;
+}
+.ws-header > span {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-layouts, .ws-panel .chart-actions, .ws-backup {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ws-layouts button {
+  flex-direction: column;
+  padding: 10px 1px 7px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+.ws-layouts button:hover { border-color: var(--text-dim); }
+.ws-layouts button[aria-pressed=true] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 .5px var(--accent);
+}
+.ws-panel .chart-actions {
+  margin-top: 9px;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  color: var(--text-dim);
+}
+.ws-panel .chart-actions > button span { display: inline; }
+.ws-panel button[aria-pressed=true] {
+  color: var(--accent);
+  font-weight: 620;
+  background: var(--ws-highlight);
+}
+.ws-heading, .ws-presets { border-top: 1px solid var(--border); padding-top: 8px; }
+.ws-heading > button { font-size: 12px; font-weight: 570; color: var(--accent); }
+.ws-heading > button > span { font-size: 17px; line-height: 1; }
+.ws-list { display: grid; gap: 4px; }
+.ws-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-dim);
+  padding: 3px;
+  border-radius: 9px;
+}
+.ws-row:has([aria-current=true]) { background: var(--ws-highlight); }
+.ws-row button[aria-current] { text-align: left; justify-content: start; gap: 10px; }
+.ws-row button[aria-current] svg { width: 31px; height: 22px; }
+.ws-row button[aria-current] span { min-width: 0; }
+.ws-row strong { display: block; color: var(--text); overflow-wrap: anywhere; }
+.ws-row small { margin-top: 2px; overflow-wrap: anywhere; }
+.ws-row button[aria-current=true], .ws-row [aria-current=true] strong { color: var(--accent); }
+.ws-row [aria-current=true] strong::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 5px 2px 0;
+  background: currentColor;
+  border-radius: 100%;
+}
+.ws-row > button[title="Supprimer"]:hover, .ws-panel [role=alert], .ws-panel .ws-danger { color: var(--down); }
+.ws-row > .ws-update, .ws-panel .ws-primary, .ws-panel .ws-danger {
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.ws-row > .ws-update { grid-column: 1 / -1; margin: 2px 4px 4px; color: var(--text); }
+.ws-panel .ws-primary { color: var(--accent); }
+.ws-panel .ws-danger { border-color: currentColor; }
+.ws-warning {
+  border-left: 2px solid currentColor;
+  background: color-mix(in srgb, var(--down) 8%, var(--surface));
+  border-radius: 5px;
+  padding: 9px 11px;
+}
+.ws-edit { display: grid; gap: 10px; padding: 12px; background: var(--ws-highlight); border-radius: 10px; }
+.ws-edit > p { overflow-wrap: anywhere; }
+.ws-edit input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.ws-edit > div { display: flex; gap: 7px; justify-content: flex-end; }
+.ws-edit button { padding-inline: 14px; }
+.ws-presets button { width: 100%; }
+.ws-presets button:first-child { justify-content: start; }
+.ws-presets button:first-child svg:last-child { margin-left: auto; }
+.ws-presets button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.ws-presets button + button { display: block; text-align: left; padding-block: 8px; }
+.ws-presets small { margin-top: 2px; }
+.ws-backup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ws-backup button { border: 1px solid var(--border); color: var(--text-dim); font-size: 11.5px; }
+.ws-backup button:last-child svg { transform: rotate(180deg); }
+.axiom-mobile .ws-panel { padding: 10px; }
+.axiom-mobile .ws-panel button { min-height: 44px; }
+.axiom-mobile .ws-row > button[title] { min-width: 42px; }
+@container (max-width: 355px) {
+  .ws-layouts { gap: 5px; }
+  .ws-layouts button { font-size: 11px; }
+  .ws-layouts button span { display: flex; align-items: center; min-height: 30px; }
+  .ws-header > strong { font-size: 12px; }
+  .ws-panel .chart-actions > button { flex-direction: column; gap: 3px; }
+  .ws-backup { grid-template-columns: minmax(0, 1fr); }
+  .ws-backup button { justify-content: start; padding-inline: 12px; }
+}

@@ -28,6 +28,7 @@ import {
   lignesMnemoniques,
   timeframePourCode,
   gererRaccourciGlobal,
+  fullscreenStore,
 } from "./hotkeys";
 import { settingsUiStore } from "../store/settings-ui";
 import { windowManagerStore, type SnapZone } from "../store/windowManager";
@@ -116,7 +117,7 @@ describe("lignesMnemoniques", () => {
 
 /** Événement clavier minimal (env Node : pas de KeyboardEvent natif). */
 function ev(
-  partiel: Partial<{ key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }>,
+  partiel: Partial<{ key: string; code: string; repeat: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }>,
 ): KeyboardEvent {
   return {
     key: "",
@@ -137,6 +138,25 @@ describe("gererRaccourciGlobal — ancrage ⌥+flèches et modale Réglages", ()
     (globalThis as { HTMLElement?: unknown }).HTMLElement = class {};
     settingsUiStore.getState().closeSettings();
     paletteStore.getState().fermer();
+  });
+
+  it("F maintenue ne clignote pas et les fenêtres masquées ne sont pas manipulées en mode Focus", () => {
+    const etat = windowManagerStore.getState();
+    const appel = vi.fn();
+    windowManagerStore.setState({ ancrerFocalisee: appel, cycleFocus: appel });
+    try {
+      gererRaccourciGlobal(ev({ key: "f" }));
+      gererRaccourciGlobal(ev({ key: "f", repeat: true }));
+      expect(fullscreenStore.getState().plein).toBe(true);
+      gererRaccourciGlobal(ev({ key: "ArrowRight", altKey: true }));
+      gererRaccourciGlobal(ev({ code: "Backquote" }));
+      expect(appel).not.toHaveBeenCalled();
+      gererRaccourciGlobal(ev({ key: "Escape" }));
+      expect(fullscreenStore.getState().plein).toBe(false);
+    } finally {
+      fullscreenStore.getState().definir(false);
+      windowManagerStore.setState({ ancrerFocalisee: etat.ancrerFocalisee, cycleFocus: etat.cycleFocus });
+    }
   });
 
   it("⌥→ ancre la fenêtre focalisée à droite (branche auparavant inaccessible : tout ⌥ sortait à la garde des modificateurs)", () => {

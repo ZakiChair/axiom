@@ -4,6 +4,7 @@
  */
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
 import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import type { ExchangeId, Timeframe } from "@axiom/types";
 import { marketStore } from "../store/market";
 import { orderflowStore } from "../store/orderflow";
@@ -23,13 +24,8 @@ import {
   type WindowId,
 } from "../store/windowManager";
 import { chartLayoutStore, type ChartLayoutMode } from "../store/chart-layout";
-import {
-  workspacesStore,
-  DEFAULT_WORKSPACE_ID,
-  PRESETS_METIERS_WORKSPACES,
-  appliquerPresetMetier,
-} from "../store/workspaces";
-import { exporterSauvegarde, importerSauvegarde } from "../store/persist";
+import { workspacesStore } from "../store/workspaces";
+import { declencherImportSauvegarde, exporterSauvegardeAvecFeedback } from "./workspaceBackup";
 import { enregistrerCommandes, paletteStore } from "../commands/registry";
 import { supportedTimeframesFor } from "../data/adapters";
 import { formatSyntheticLabel, parseSyntheticSymbol } from "../data/synthetic";
@@ -38,7 +34,7 @@ import { priceScaleStore, type PriceScaleType } from "../chart/Chart";
 import { exportChartImage } from "../chart/drawing";
 import { pousserToast } from "../store/toasts";
 import { settingsUiStore } from "../store/settings-ui";
-import { raccourciPour, raccourciTimeframe } from "../commands/hotkeys";
+import { fullscreenStore, raccourciPour, raccourciTimeframe } from "../commands/hotkeys";
 import { indicatorMenuUiStore } from "../store/indicator-menu-ui";
 import { indicatorsStore } from "../store/indicators";
 import { macroOverlayStore } from "../store/macro-overlays";
@@ -126,58 +122,8 @@ function StrategiesLazy({ retrouver }: { retrouver?: () => void }) {
   </div>;
 }
 
-/**
- * Ouvre un sélecteur de fichier, valide et REMPLACE tout l'état `axiom:*` du terminal par
- * la sauvegarde. Confirmation destructive avant écrasement (conservée). Le résultat est
- * signalé par un toast : succès invite à recharger (les stores hydratent au démarrage),
- * échec = message d'erreur — plus de `window.alert` ni de rechargement automatique.
- */
-function declencherImportSauvegarde(): void {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = "application/json,.json";
-  input.onchange = () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const texte = typeof reader.result === "string" ? reader.result : "";
-      if (
-        !window.confirm(
-          "Remplacer TOUT l'état du terminal par cette sauvegarde ? La page sera rechargée."
-        )
-      ) {
-        return;
-      }
-      if (importerSauvegarde(texte)) {
-        // localStorage vient d'être réécrit : continuer sans recharger laisserait
-        // l'état en mémoire incohérent. On recharge (toast visible ~1,2 s avant).
-        pousserToast("Sauvegarde importée — rechargement…");
-        setTimeout(() => window.location.reload(), 1200);
-      } else {
-        pousserToast("Sauvegarde invalide : aucun changement effectué.");
-      }
-    };
-    reader.readAsText(file);
-  };
-  input.click();
-}
-
-/** Demande un nom et enregistre l'agencement courant sous ce workspace + toast de feedback. */
-function enregistrerWorkspaceAvecNom(): void {
-  const nom = window.prompt("Nom du workspace :");
-  const label = nom?.trim();
-  if (label && label.length > 0) {
-    workspacesStore.getState().saveAs(label);
-    pousserToast(`Workspace « ${label} » enregistré`);
-  }
-}
-
-/** Exporte directement les données du terminal, sans credential, puis confirme par toast. */
-function exporterSauvegardeAvecFeedback(): void {
-  exporterSauvegarde();
-  pousserToast("Sauvegarde exportée · clés API exclues");
-}
+const WorkspacePanel = lazy(() => import("./WorkspacePanel"));
+const menuEspaces = createStore<"liste" | "creation" | null>(() => null);
 
 /** Suffixe « — <touche> » ajouté à une infobulle quand un raccourci existe. */
 function avecRaccourci(titre: string, touche: string | null): string {
@@ -196,11 +142,14 @@ enregistrerCommandes([
   {
     id: "workspace:enregistrer",
     mnemonique: "WS",
-    libelle: "Enregistrer le workspace sous…",
+    libelle: "Créer un espace de travail",
     categorie: "action",
     motsCles: ["workspace", "preset", "enregistrer", "sauver", "layout", "espace de travail"],
     apercu: "Sauvegarde l'agencement courant sous un nom",
-    action: () => enregistrerWorkspaceAvecNom(),
+    action: () => {
+      fullscreenStore.getState().definir(false);
+      menuEspaces.setState("creation");
+    },
   },
   {
     id: "workspace:exporter",
@@ -434,136 +383,32 @@ function LayoutSwitcher() {
   );
 }
 
-/**
- * Sélecteur de workspaces (presets nommés) — menu compact : nom courant + liste
- * commutable, « Enregistrer sous… », renommer/supprimer les presets, et export/import
- * de la sauvegarde complète. Basse fréquence (aucun re-render sur tick).
- */
+/** WS et le bouton de la barre ouvrent le même panneau. */
 function WorkspaceMenu() {
-  const workspaces = useStore(workspacesStore, (s) => s.workspaces);
-  const currentId = useStore(workspacesStore, (s) => s.currentId);
-  const currentName = workspaces.find((w) => w.id === currentId)?.name ?? "Défaut";
-
-  const itemClass =
-    "w-full rounded px-2 py-1 text-left text-xs text-neutral-200 hover:bg-neutral-800";
+  const nom = useStore(workspacesStore, s => s.workspaces.find(w => w.id === s.currentId)?.name);
+  const mode = useStore(menuEspaces);
+  useEffect(() => fullscreenStore.subscribe(({ plein }) => {
+    if (plein) menuEspaces.setState(null);
+  }), []);
 
   return (
     <MenuDeroulant
       align="right"
-      titre="Workspaces (agencements enregistrés)"
-      declencheur={
-        <>
-          <TerminalIcon name="grid" size={15} />
-          <span className="max-w-[120px] truncate">{currentName}</span>
-        </>
-      }
+      titre="Espaces de travail"
+      classePanneau="terminal-workspaces"
+      controle={[mode !== null, ouvert => menuEspaces.setState(ouvert ? "liste" : null)]}
+      declencheur={<>
+        <TerminalIcon name="grid" size={15} />
+        <span className="max-w-[120px] truncate">{nom ?? "Défaut"}</span>
+      </>}
     >
-      {(fermer) => {
-        const onSaveAs = () => {
-          enregistrerWorkspaceAvecNom();
-          fermer();
-        };
-        const onRename = (id: string, name: string) => {
-          const nom = window.prompt("Nouveau nom :", name);
-          if (nom && nom.trim().length > 0) workspacesStore.getState().rename(id, nom.trim());
-        };
-        const onRemove = (id: string, name: string) => {
-          if (window.confirm(`Supprimer le workspace « ${name} » ?`)) workspacesStore.getState().remove(id);
-        };
-        return (
-          <>
-            {workspaces.map((w) => (
-              <div key={w.id} className="flex items-center gap-1">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    workspacesStore.getState().apply(w.id);
-                    fermer();
-                  }}
-                  className={`min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-xs hover:bg-neutral-800 ${
-                    w.id === currentId ? "text-emerald-400" : "text-neutral-200"
-                  }`}
-                >
-                  {w.id === currentId ? "● " : ""}
-                  {w.name}
-                </button>
-                {w.id !== DEFAULT_WORKSPACE_ID && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onRename(w.id, w.name)}
-                      title="Renommer"
-                      className="rounded px-1 py-1 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
-                    >
-                      ✎
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRemove(w.id, w.name)}
-                      title="Supprimer"
-                      className="rounded px-1 py-1 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-down"
-                    >
-                      ✕
-                    </button>
-                  </>
-                )}
-              </div>
-            ))}
-
-            <div className="my-1 h-px bg-neutral-800" />
-            <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
-              Presets métiers (groupes liés)
-            </div>
-            {PRESETS_METIERS_WORKSPACES.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="menuitem"
-                title={p.description}
-                onClick={() => {
-                  appliquerPresetMetier(p.id);
-                  pousserToast(`Preset « ${p.nom} » appliqué`);
-                  fermer();
-                }}
-                className="flex w-full flex-col gap-0.5 rounded px-2 py-1 text-left text-xs text-neutral-200 hover:bg-neutral-800"
-              >
-                <span className="truncate font-medium text-accent">{p.nom}</span>
-                <span className="truncate text-[10px] text-neutral-500">{p.description}</span>
-              </button>
-            ))}
-
-            <div className="my-1 h-px bg-neutral-800" />
-            <button type="button" role="menuitem" onClick={onSaveAs} className={itemClass}>
-              Enregistrer sous…
-            </button>
-
-            <div className="my-1 h-px bg-neutral-800" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                exporterSauvegardeAvecFeedback();
-                fermer();
-              }}
-              className={itemClass}
-            >
-              Exporter la sauvegarde…
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                declencherImportSauvegarde();
-                fermer();
-              }}
-              className={itemClass}
-            >
-              Importer une sauvegarde…
-            </button>
-          </>
-        );
-      }}
+      {fermer => (
+        <ErrorBoundary scope="Espaces de travail" compact recovery="reload">
+          <Suspense fallback={<span role="status">Chargement des espaces…</span>}>
+            <WorkspacePanel fermer={fermer} creation={mode === "creation"} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
     </MenuDeroulant>
   );
 }
@@ -860,6 +705,11 @@ export function Toolbar({ marketHeaderRef, sidebarVisible, onToggleSidebar, opti
       {/* Playbooks 1-clic (B3) — découverte Toolbar en plus de ⌘K PLAY*. */}
       <PlaybooksMenu />
       </div>
+
+      <button type="button" className="focus-entry" title={avecRaccourci("Mode Focus", raccourciPour("Plein écran"))}
+        aria-label="Mode Focus" onClick={() => fullscreenStore.getState().definir(true)}>
+        <TerminalIcon name="focus" />{mobile && "Mode Focus"}
+      </button>
 
       {/* Export du graphe courant en PNG (téléchargement « SYMBOLE-TF-date.png »). */}
       <button

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chartLayoutStore,
   linkedTargets,
+  readLayout,
   sanitizeSlotConfig,
   visibleSlotCount,
 } from "./chart-layout";
@@ -45,6 +46,22 @@ describe("chartLayoutStore — persistance de la synchronisation", () => {
     return { restored, storage };
   }
 
+  it("filtre les champs non prévus, répare les marchés et borne le focus à la lecture d’un espace", () => {
+    const grille = readLayout({
+      layout: "2v", focus: 5, syncViewport: "oui", linked: true, setLayout: false,
+      slots: [{ exchange: "inconnu" }, { symbol: "btcusdt" }, null, { symbol: "en trop" }],
+    });
+    expect(grille).toEqual({
+      layout: "2v", focus: 1, linked: true, syncViewport: false, syncTimeframe: false, syncCrosshair: true,
+      slots: [
+        { exchange: "binance", symbol: "ETHUSDT", timeframe: "1m" },
+        { exchange: "binance", symbol: "BTCUSDT", timeframe: "1m" },
+        { exchange: "binance", symbol: "BNBUSDT", timeframe: "1m" },
+      ],
+    });
+    expect(readLayout({ layout: "2h", focus: 0.5 })?.focus).toBe(0);
+  });
+
   it("migre une disposition v1 sans activer les unités ni le zoom", async () => {
     const { restored } = await restaurer({ layout: "2h", linked: true });
     expect(restored.getState()).toMatchObject({
@@ -60,6 +77,13 @@ describe("chartLayoutStore — persistance de la synchronisation", () => {
     expect(restored.getState()).toMatchObject({
       syncTimeframe: false, syncViewport: false, syncCrosshair: true,
     });
+  });
+
+  it("conserve les options locales valides d’une grille sans mode, ignorée dans un espace", async () => {
+    const options = { linked: true, syncCrosshair: false };
+    expect(readLayout(options)).toBeUndefined();
+    const { restored } = await restaurer(options);
+    expect(restored.getState()).toMatchObject({ layout: "1", ...options });
   });
 
   it("conserve les trois préférences après rechargement", async () => {

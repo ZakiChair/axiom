@@ -19,7 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.hoisted(() => {
   const noop = (): void => {};
   const faireElement = (): Record<string, unknown> => ({
-    style: {},
+    style: { setProperty: noop },
     classList: { add: noop, remove: noop, contains: () => false, toggle: noop },
     setAttribute: noop,
     getAttribute: () => null,
@@ -44,6 +44,7 @@ vi.hoisted(() => {
     removeEventListener: noop,
   };
   g.window = globalThis;
+  g.addEventListener = noop;
   g.matchMedia = () => ({ matches: false, addEventListener: noop, removeEventListener: noop });
   g.requestAnimationFrame = () => 1;
   g.cancelAnimationFrame = noop;

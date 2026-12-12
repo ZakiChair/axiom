@@ -1,5 +1,6 @@
 import { paletteStore } from "../commands/registry";
 import { settingsUiStore } from "../store/settings-ui";
+import { TerminalIcon } from "./TerminalIcon";
 import { FonctionsMenu } from "./Toolbar";
 
 export function MobileNavigation({ panneauxOuverts, dessinsOuverts, onPanneaux, onDessins, onNavigate }: {
@@ -10,10 +11,10 @@ export function MobileNavigation({ panneauxOuverts, dessinsOuverts, onPanneaux, 
   onNavigate: () => void;
 }) {
   return <nav aria-label="Navigation du terminal" className="axiom-mobile-navigation">
-    <div onClickCapture={onNavigate}><FonctionsMenu /></div>
-    <button type="button" onClick={() => { onNavigate(); paletteStore.getState().ouvrir(); }}>Recherche</button>
-    <button type="button" aria-expanded={panneauxOuverts} aria-controls="panneaux-terminal" onClick={onPanneaux}>Panneaux</button>
-    <button type="button" aria-expanded={dessinsOuverts} aria-controls="outils-dessin" onClick={onDessins}>Dessins</button>
-    <button type="button" onClick={() => { onNavigate(); settingsUiStore.getState().openSettings(); }}>Réglages</button>
+    <div onClickCapture={onNavigate}><FonctionsMenu compact /></div>
+    <button type="button" onClick={() => { onNavigate(); paletteStore.getState().ouvrir(); }}><TerminalIcon name="search" />Recherche</button>
+    <button type="button" aria-expanded={panneauxOuverts} aria-controls="panneaux-terminal" onClick={onPanneaux}><TerminalIcon name="panel" />Panneaux</button>
+    <button type="button" aria-expanded={dessinsOuverts} aria-controls="outils-dessin" onClick={onDessins}><TerminalIcon name="pencil" />Dessins</button>
+    <button type="button" onClick={() => { onNavigate(); settingsUiStore.getState().openSettings(); }}><TerminalIcon name="settings" />Réglages</button>
   </nav>;
 }

@@ -743,7 +743,7 @@ export class OrderflowController {
 
   // --- Synchro viewport (technique du spike M4) --------------------------
 
-  private readonly onViewport = (): void => {
+  readonly onViewport = (): void => {
     this.markDirty();
     this.render();
   };

@@ -14,13 +14,15 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { useStore } from "zustand";
 import { Toolbar } from "./components/Toolbar";
 import { MobileNavigation } from "./components/MobileNavigation";
+import { uiSectionsStore } from "./store/ui-sections";
 import { useMobileLayout } from "./hooks/useMobileLayout";
 import { SessionStrip } from "./components/SessionStrip";
 import { TickerBand } from "./components/TickerBand";
 import { DrawingToolbar } from "./components/DrawingToolbar";
 import { ChartGrid } from "./chart/ChartGrid";
-import { Watchlist } from "./components/Watchlist";
-import { CompareControl } from "./components/CompareControl";
+import { vueCourbe } from "./lib/vueCourbe";
+import { MarketHeader } from "./components/MarketHeader";
+
 import { HealthPanel } from "./components/HealthPanel";
 import { settingsUiStore } from "./store/settings-ui";
 import { ecoCommands } from "./store/eco";
@@ -248,7 +250,20 @@ function AlertsPanelFallback() {
   );
 }
 
+const ChartLayers = lazy(() => import("./components/ChartLayers").then(m => ({ default: m.ChartLayers })));
+const Watchlist = lazy(() => import("./components/Watchlist").then(m => ({ default: m.Watchlist })));
+const CompareControl = lazy(() => import("./components/CompareControl").then(m => ({ default: m.CompareControl })));
+
 export function App() {
+  const [marketHeader, setMarketHeader] = useState<HTMLDivElement | null>(null);
+  const [sidebarOverride, setSidebarOverride] = useState<boolean | null>(null);
+  const [compact, setCompact] = useState(() => window.innerWidth < 1050);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 1049px)");
+    const update = () => setCompact(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const mobile = useMobileLayout();
   const [panneauxOuverts, setPanneauxOuverts] = useState(false);
   const [panneauxCharges, setPanneauxCharges] = useState(!mobile);
@@ -267,12 +282,25 @@ export function App() {
   useEffect(() => { if (paletteOuverte) setPaletteChargee(true); }, [paletteOuverte]);
   const plein = useStore(fullscreenStore, (s) => s.plein);
   const chartAreaRef = useRef<HTMLDivElement>(null);
-  const panneauxMasques = plein || (mobile && !panneauxOuverts);
+  const panneauxMasques = plein || (mobile ? !panneauxOuverts : (sidebarOverride ?? compact));
   const fermerFeuilles = useCallback(() => {
     setPanneauxOuverts(false);
     setDessinsOuverts(false);
     setOptionsOuvertes(false);
   }, []);
+
+  // Une commande MON, ALRT ou SANTE doit aussi révéler un panneau masqué.
+  useEffect(() => uiSectionsStore.subscribe(({ target }) => {
+    if (target === null) return;
+    fullscreenStore.getState().definir(false);
+    if (mobile) {
+      setDessinsOuverts(false);
+      setOptionsOuvertes(false);
+      setPanneauxOuverts(true);
+    } else if (panneauxMasques) {
+      setSidebarOverride(false);
+    }
+  }), [mobile, panneauxMasques]);
 
   // Même durée de vie que la sidebar desktop après sa première utilisation :
   // fermer le tiroir ne doit pas jeter le formulaire d'alerte en cours.
@@ -359,15 +387,11 @@ export function App() {
   return (
     <div ref={rootRef} className={`axiom-app flex h-screen w-full flex-col overflow-hidden bg-bg text-text${mobile ? " axiom-mobile" : ""}`}>
       {/* Plein écran : toolbars et sidebar masquées, le graphe occupe tout l'écran. */}
-      {!plein && <Toolbar optionsOuvertes={optionsOuvertes} onOptionsChange={(open) => {
+      {!plein && <Toolbar marketHeaderRef={setMarketHeader} sidebarVisible={!panneauxMasques}
+        onToggleSidebar={() => setSidebarOverride(!panneauxMasques)} optionsOuvertes={optionsOuvertes} onOptionsChange={(open) => {
         setOptionsOuvertes(open);
         if (open) { setPanneauxOuverts(false); setDessinsOuverts(false); }
       }} />}
-      {/* Strip session (P&L jour · alertes · santé) — hors plein écran, dense 11px. */}
-      {!plein && <SessionStrip />}
-      {/* Bandeau news défilant (enfant flex : le workspace mesuré par chartAreaRef se
-          rétrécit automatiquement). Se masque lui-même selon tickerBandStore (⌘K TICKER). */}
-      {!plein && <TickerBand />}
       {/* min-h-0 indispensable pour que le graphe (flex-1) prenne une hauteur réelle. */}
       <main className="relative flex min-h-0 flex-1">
         {/* Barre d'outils de dessin verticale, à gauche du graphe. */}
@@ -375,19 +399,17 @@ export function App() {
         {/* min-w-0 : la grille de graphes peut rétrécir face aux panneaux latéraux. */}
         <div ref={chartAreaRef} className="relative isolate z-0 min-w-0 flex-1">
           <ErrorBoundary scope="Graphiques">
-            <ChartGrid />
+            <MarketHeader.Provider value={marketHeader}><ChartGrid /></MarketHeader.Provider>
           </ErrorBoundary>
         </div>
-        {/* Colonne droite : en-tête (accès Réglages) + panneaux empilés, tous harmonisés
-            via SidebarSection. Ordre : Watchlist, Alertes, Comparer, Santé. Les mesures
-            macro ont quitté la sidebar pour l'onglet « Macro » du menu Indicateurs. */}
+        {/* Le même panneau sert de colonne à droite et de tiroir sur téléphone. */}
         {(!mobile || panneauxOuverts || panneauxCharges) && (
           <aside ref={panneauxRef} id="panneaux-terminal" aria-label="Panneaux du terminal"
             role={mobile ? "dialog" : undefined}
             aria-hidden={panneauxMasques || undefined}
             style={{ display: panneauxMasques ? "none" : undefined }}
-            className={`${mobile ? "axiom-mobile-sidebar" : "flex w-60 shrink-0"} flex-col min-h-0 overflow-y-auto border-l border-border bg-surface`}>
-            <div className="flex shrink-0 items-center justify-between px-3 py-2">
+            className={`${mobile ? "axiom-mobile-sidebar" : "axiom-sidebar flex shrink-0"} flex-col min-h-0 overflow-y-auto border-l border-border bg-surface`}>
+            {mobile && <div className="flex shrink-0 items-center justify-between px-3 py-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
                 Panneaux
               </span>
@@ -404,8 +426,13 @@ export function App() {
               </button>
               {mobile && <button type="button" aria-label="Fermer les panneaux" onClick={() => setPanneauxOuverts(false)}
                 className="rounded px-3 text-text-dim">✕</button>}
-            </div>
-            <Watchlist />
+            </div>}
+            <ErrorBoundary scope="Liste de suivi" compact recovery="reload">
+              <Suspense fallback={<div className="p-4 text-sm text-text-dim">Chargement du suivi…</div>}>
+                <Watchlist />
+                <ChartLayers />
+              </Suspense>
+            </ErrorBoundary>
             {/* Le chunk du panneau dépend de celui du runtime des alertes : s'il manque, seule
                 cette section propose de recharger, le reste du terminal reste en place. */}
             <ErrorBoundary scope="Alertes" compact recovery="reload">
@@ -413,12 +440,20 @@ export function App() {
                 <AlertsPanel />
               </Suspense>
             </ErrorBoundary>
-            <CompareControl />
+            <ErrorBoundary scope="Comparaison" compact recovery="reload">
+              <Suspense fallback={null}><CompareControl /></Suspense>
+            </ErrorBoundary>
             <HealthPanel />
           </aside>
         )}
       </main>
 
+      {!plein && <footer className="axiom-status">
+        <SessionStrip />
+        {vueCourbe ? <div className="terminal-preview">
+          Graphique temporaire <a href={location.pathname}>Retrouver ma session</a>
+        </div> : <TickerBand />}
+      </footer>}
       {/* Taskbar des fenêtres ouvertes — DANS LE FLUX (dernier enfant du flex-col) : elle
           réserve sa hauteur, donc le workspace mesuré par chartAreaRef se rétrécit et l'axe
           temporel du chart n'est plus masqué. Rien quand aucune fenêtre n'est ouverte. */}

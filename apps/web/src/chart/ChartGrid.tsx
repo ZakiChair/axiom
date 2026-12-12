@@ -30,6 +30,7 @@ import {
 } from "../store/chart-layout";
 import { replayStore } from "../store/replay";
 import { masterLinkSource, propagerMarche } from "../store/chart-linking";
+import { vueCourbe } from "../lib/vueCourbe";
 import { demarrerSyncFenetres } from "../store/sync";
 import { setFocusChart } from "./drawing";
 import { Chart } from "./Chart";
@@ -163,7 +164,7 @@ export function ChartGrid() {
   }, []);
 
   // Synchro multi-fenêtres (BroadcastChannel) : symbole + thème entre fenêtres.
-  useEffect(() => demarrerSyncFenetres(), []);
+  useEffect(() => vueCourbe ? undefined : demarrerSyncFenetres(), []);
 
   const makeHandlers = (slot: number) => ({
     onChangeSymbol: (symbol: string) => {

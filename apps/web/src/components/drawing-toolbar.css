@@ -1,0 +1,83 @@
+.drawing-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 0 54px;
+  gap: clamp(3px, calc(2vh - 11px), 8px);
+  padding: 12px 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.drawing-action {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: color-mix(in srgb, var(--text-dim) 60%, var(--text));
+  transition: background-color 120ms, color 120ms;
+}
+
+.drawing-rail .drawing-action {
+  width: 37px;
+  height: 37px;
+}
+.drawing-rail .drawing-settings { margin-top: auto; }
+.drawing-rail [data-tool="measure"] { position: relative; margin-top: 12px; }
+.drawing-rail [data-tool="measure"]::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  width: 24px;
+  height: 1px;
+  background: var(--border);
+}
+
+.drawing-action:disabled { opacity: .5; cursor: not-allowed; }
+.drawing-action:enabled:where(:not([aria-pressed="true"])):hover { color: var(--text); background: var(--bg); }
+.drawing-action[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+.drawing-clear:enabled:hover {
+  color: var(--down);
+  background: color-mix(in srgb, var(--down) 10%, var(--surface));
+}
+.drawing-action:focus-visible, .drawing-dialog button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.drawing-dialog, .drawing-tip, .axiom-mobile-drawings.drawing-list {
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 36px #0004;
+}
+.drawing-dialog {
+  margin: auto;
+  max-height: calc(100dvh - 24px);
+  border-radius: 12px;
+}
+.drawing-confirm { width: min(360px, 94vw); padding: 20px; }
+.drawing-confirm::backdrop { background: #0008; }
+.drawing-confirm button { border-radius: 7px; min-height: 44px; padding: 0 14px; font-weight: 550; font-size: 13px; }
+.drawing-confirm button:hover { background: var(--bg); }
+.drawing-dialog.drawing-list { margin-left: 60px; width: 316px; }
+.drawing-list { flex-direction: column; overflow-y: auto; padding: 8px; }
+.drawing-list .drawing-action { width: 100%; gap: 12px; text-align: left; justify-content: flex-start; padding: 8px 10px; font-size: 13px; }
+.drawing-list .drawing-action svg { flex-shrink: 0; }
+.drawing-tip {
+  position: fixed;
+  left: 60px;
+  z-index: 50;
+  pointer-events: none;
+  transform: translateY(-50%);
+  border-radius: 7px;
+  padding: 7px 11px;
+  font-size: 13px;
+}
+.drawing-tip small, .drawing-list small { display: block; font-size: 11.5px; color: var(--text-dim); }

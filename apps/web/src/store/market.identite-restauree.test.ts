@@ -19,8 +19,8 @@ vi.mock("../chart/Chart", async () => {
   }));
   return { priceScaleStore };
 });
-vi.mock("./theme", () => ({
-  THEMES: ["dark", "bloomberg", "matrix", "cute", "aurora"],
+vi.mock("./theme", async () => ({
+  ...await import("./themeCatalog"),
   themeStore: { getState: () => ({ theme: "dark", setTheme: () => {} }), subscribe: () => () => {} },
 }));
 vi.mock("../chart/drawing", () => ({ exportChartImage: () => {}, clearAllOverlays: () => {}, getActiveChart: () => null }));

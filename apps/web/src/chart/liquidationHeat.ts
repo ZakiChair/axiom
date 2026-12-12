@@ -991,6 +991,7 @@ const MAX_LIGNES_LISSAGE = 4096;
  */
 export function teinteEstPourTheme(theme: string): readonly [number, number, number] {
   if (theme === "bloomberg") return [96, 165, 250]; // bleu clair vs rampe ambre
+  if (theme === "brume") return [147, 81, 0]; // --ui-amber de Brume, lisible sur blanc
   return [245, 158, 11]; // orange vs viridis / rampe verte matrix
 }
 /** Poids min (fraction du max) pour tracer un niveau ESTIMÉ + plafond de niveaux tracés.
@@ -1389,7 +1390,7 @@ export class LiquidationHeatController {
     this.clearCanvas();
   }
 
-  private readonly onViewport = (): void => {
+  readonly onViewport = (): void => {
     this.markDirty();
     this.render();
   };

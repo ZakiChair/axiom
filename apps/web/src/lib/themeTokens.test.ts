@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { THEMES } from "../store/themeCatalog";
 
 // Lecture du CSS réel via fs (et non un import `?raw` de Vite) : Vitest
 // STUBBE par défaut les imports `*.css` (même suffixés `?raw`) en module vide
@@ -177,14 +178,7 @@ const TOKENS_RGB_REQUIS: readonly string[] = [
 // Sélecteurs RÉELS du fichier (vérifiés par lecture directe d'index.css, cf. son
 // commentaire d'en-tête : ":root sans attribut == thème dark"). Hissé au niveau
 // module : réutilisé par le garde-fou de cohérence hex↔triplet ci-dessous.
-const SELECTEURS_THEMES: readonly string[] = [
-  ":root",
-  ':root[data-theme="bloomberg"]',
-  ':root[data-theme="matrix"]',
-  ':root[data-theme="cute"]',
-  ':root[data-theme="aurora"]',
-];
-
+const SELECTEURS_THEMES = [":root", ...THEMES.map((id) => `:root[data-theme="${id}"]`)];
 describe("index.css — chaque thème définit l'intégralité des tokens consommés par le canvas", () => {
   it.each(SELECTEURS_THEMES)("le thème %s définit tous les tokens requis", (selecteur) => {
     const definis = extraireTokensDefinis(cssIndex, selecteur);
@@ -281,4 +275,32 @@ describe("index.css — cohérence entre chaque --x-rgb et son jumeau hex --x", 
       }
     }
   );
+});
+
+function luminance(hex: string): number {
+  const canal = (index: number) => {
+    const c = parseInt(hex.slice(index, index + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * canal(1) + 0.7152 * canal(3) + 0.0722 * canal(5);
+}
+
+describe("lisibilité des nouvelles palettes", () => {
+  it.each(["brume", "ocean", "ambre"])("%s garde les textes, courbes et actions lisibles", (id) => {
+    const selecteur = `:root[data-theme="${id}"]`;
+    const valeurs = new Map<string, number>();
+    for (const token of TOKENS_REQUIS) valeurs.set(token, luminance(extraireValeur(cssIndex, selecteur, token) ?? ""));
+    const verifier = (a: string, b: string) => {
+      const x = valeurs.get(a)!;
+      const y = valeurs.get(b)!;
+      expect((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05), `${a} sur ${b}`).toBeGreaterThanOrEqual(4.5);
+    };
+    for (const fond of ["--surface", "--bg"]) {
+      for (const premierPlan of ["--text", "--text-dim", "--up", "--down", "--accent",
+        "--candle-up", "--candle-down", "--serie-1", "--serie-2", "--serie-3", "--serie-4", "--serie-5", "--serie-6"]) {
+        verifier(premierPlan, fond);
+      }
+    }
+    verifier("--accent-ink", "--accent");
+  });
 });

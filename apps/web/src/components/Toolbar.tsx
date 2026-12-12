@@ -2,7 +2,7 @@
  * Toolbar — sélection automatique du marché, symbole / timeframe, branchés sur le store marché vanilla.
  * Un changement re-déclenche backfill + souscription côté Chart (effet [exchange, symbol, tf]).
  */
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
 import { useStore } from "zustand";
 import type { ExchangeId, Timeframe } from "@axiom/types";
 import { marketStore } from "../store/market";
@@ -30,8 +30,9 @@ import {
   appliquerPresetMetier,
 } from "../store/workspaces";
 import { exporterSauvegarde, importerSauvegarde } from "../store/persist";
-import { enregistrerCommandes } from "../commands/registry";
+import { enregistrerCommandes, paletteStore } from "../commands/registry";
 import { supportedTimeframesFor } from "../data/adapters";
+import { formatSyntheticLabel, parseSyntheticSymbol } from "../data/synthetic";
 import { PLAYBOOKS } from "../data/playbooks";
 import { priceScaleStore, type PriceScaleType } from "../chart/Chart";
 import { exportChartImage } from "../chart/drawing";
@@ -45,8 +46,13 @@ import { macroOverlayStore } from "../store/macro-overlays";
 import { INDICATORS, getIndicator } from "@axiom/indicators";
 import { PairSearch } from "./PairSearch";
 import { useMobileLayout } from "../hooks/useMobileLayout";
-import { ThemeSwitcher } from "./ThemeSwitcher";
+import { TerminalIcon } from "./TerminalIcon";
+import { AssetIcon } from "./AssetIcon";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { ChartActions } from "./ChartActions";
 import { Badge, CLASSES_CHAMP, LARGEUR_MNEMONIQUE, MenuDeroulant } from "./ui";
+
+const Themes = lazy(() => import("./ThemeSwitcher").then(m => ({ default: m.ThemeSwitcher })));
 
 const NB_INDICATEURS_ANALYSE = INDICATORS.filter((d) => d.category !== "strategy").length;
 const NB_STRATEGIES = INDICATORS.length - NB_INDICATEURS_ANALYSE;
@@ -332,10 +338,12 @@ export const SECTIONS_FONCTIONS: { groupe: string; entrees: EntreeFonction[] }[]
  * mnémonique) plutôt que dix boutons dans la barre. Basse fréquence (aucun re-render sur
  * tick) — les actions lisent les stores via getState(), sans abonnement.
  */
-export function FonctionsMenu() {
+export function FonctionsMenu({ compact = false }: { compact?: boolean }) {
   return (
     <MenuDeroulant
-      declencheur={<span>Fonctions</span>}
+      declencheur={<>{compact && <TerminalIcon name="grid" />}<span>Fonctions</span></>}
+      chevron={!compact}
+      align="right"
       titre="Fonctions — ouvrir un panneau (mêmes mnémoniques dans ⌘K)"
     >
       {(fermer) =>
@@ -387,6 +395,7 @@ function PlaybooksMenu() {
   return (
     <MenuDeroulant
       declencheur={<span>Playbooks</span>}
+      align="right"
       titre="Playbooks 1-clic — mêmes mnémoniques PLAY* dans ⌘K"
       classePanneau="w-72"
     >
@@ -475,7 +484,7 @@ function WorkspaceMenu() {
       titre="Workspaces (agencements enregistrés)"
       declencheur={
         <>
-          <span className="text-neutral-500">WS</span>
+          <TerminalIcon name="grid" size={15} />
           <span className="max-w-[120px] truncate">{currentName}</span>
         </>
       }
@@ -590,7 +599,10 @@ function WorkspaceMenu() {
   );
 }
 
-export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }: {
+export function Toolbar({ marketHeaderRef, sidebarVisible, onToggleSidebar, optionsOuvertes = false, onOptionsChange = () => {} }: {
+  marketHeaderRef: (node: HTMLDivElement | null) => void;
+  sidebarVisible: boolean;
+  onToggleSidebar: () => void;
   optionsOuvertes?: boolean;
   onOptionsChange?: (open: boolean) => void;
 }) {
@@ -655,27 +667,60 @@ export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }:
   }, [footprintPanelOpen]);
 
   const supportedTf = supportedTimeframesFor(exchange, symbol);
-  const isBinance = exchange === "binance";
+  // Le flux de transactions suit la vue active. Les autres couches restent sur le maître.
+  const focusedSource = useStore(chartLayoutStore, s => s.slots[s.focus - 1]?.exchange) ?? exchange;
+  const isBinance = focusedSource === "binance";
   const isTradfi = exchange === "twelvedata";
-  const isMexc = exchange === "mexc";
+
   const isSynthetic = exchange === "synthetic";
-  // MEXC = catalogue crypto + actions tokenisées → presets dédiés ; sinon crypto/tradfi.
+  const synthetic = isSynthetic ? parseSyntheticSymbol(symbol) : null;
+  const displayedSymbol = synthetic ? formatSyntheticLabel(synthetic) : symbol;
   const presets = [...CRYPTO_PRESETS, ...TRADFI_PRESETS];
   const dataStatus = useStore(marketStore, (s) => s.dataLoad.status);
   // Sources SANS flux tick (polling REST) → orderflow/footprint indisponibles.
-  const noTradeStream = isTradfi || isMexc || isSynthetic;
+  const noTradeStream = ["twelvedata", "mexc", "synthetic"].includes(focusedSource);
 
   return (
     <>
-    <header className="axiom-toolbar flex shrink-0 flex-wrap items-center gap-3 border-b border-neutral-800 bg-neutral-950 px-4 py-2">
-      {!mobile && <span className="axiom-wordmark font-semibold tracking-wide text-text">AXIOM</span>}
-
-      {!mobile && <span aria-label="Source automatique" className="text-[11px] text-text-dim" title="La source est choisie automatiquement selon l’actif et les données disponibles">
-        {dataStatus === "ready" ? `Auto · ${exchangeLabel(exchange)}` : dataStatus === "error" ? "Auto · indisponible" : "Auto · recherche…"}
-      </span>}
-
+    <header className="axiom-toolbar flex shrink-0 items-center border-b border-border bg-surface">
+      {!mobile && <div className="terminal-brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="var(--accent)" aria-hidden>
+          <path d="M1 28 14 4h5L6 28zM10 28 20.8 8 31 28h-6l-4.4-9-4.8 9z" />
+        </svg>
+        <span className="axiom-wordmark">AXIOM</span>
+      </div>}
+      {!mobile && <div className="terminal-market">
+        <button type="button" className="terminal-symbol" title={`${displayedSymbol} · Rechercher une paire (/)`}
+          onClick={() => document.querySelector<HTMLInputElement>(".axiom-toolbar .axiom-pair-search input")?.focus()}>
+          {!isSynthetic && <AssetIcon symbol={symbol} size={33} />}
+          <span className="min-w-0">
+            <strong>{!isSynthetic && symbol.endsWith("USDT") ? <>{symbol.slice(0, -4)}<span className="text-text-dim">/USDT</span></> : displayedSymbol}</strong>
+            <small aria-label="Source automatique" title="La source est choisie automatiquement selon l’actif et les données disponibles">
+              {isSynthetic ? "Synthétique" : dataStatus === "ready" ? `Auto · ${exchangeLabel(exchange).split(" (")[0]}` : dataStatus === "error" ? "Auto · indisponible" : "Auto · recherche…"}
+            </small>
+          </span>
+          <TerminalIcon name="down" size={15} />
+        </button>
+        <div ref={marketHeaderRef} className="terminal-quote" />
+      </div>}
+      {!mobile && <div className="terminal-presets" role="group" aria-label="Marchés rapides">
+        {presets.map(preset => <button key={preset} type="button" aria-label={preset} title={preset}
+          aria-pressed={symbol === preset} onClick={() => setSymbol(preset)}>
+          {preset.replace(/USDT$/, "")}
+        </button>)}
+      </div>}
       {/* Recherche unifiée des actifs disponibles. */}
-      <PairSearch placeholder={mobile ? `${symbol} · rechercher` : undefined} />
+      <PairSearch presets={presets} placeholder={mobile ? "Rechercher" : "Rechercher une paire"} />
+
+      {!mobile && <div className="terminal-actions">
+        <button type="button" className="terminal-command" aria-label="Palette de commandes" title="Palette de commandes (Ctrl ou Cmd + K)" onClick={() => paletteStore.getState().ouvrir()}>
+          <TerminalIcon name="search" size={16} /><kbd>Ctrl K</kbd>
+        </button>
+        <WorkspaceMenu />
+        <button type="button" onClick={() => settingsUiStore.getState().openSettings()} aria-label="Ouvrir les réglages" title="Réglages">
+          <TerminalIcon name="settings" size={20} />
+        </button>
+      </div>}
 
       {mobile && <>
         <select aria-label="Unité de temps" value={timeframe}
@@ -689,7 +734,7 @@ export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }:
         </button>
       </>}
 
-      <div id="options-graphe" className={`axiom-toolbar-options ${mobile && !optionsOuvertes ? "hidden" : "contents"}`}
+      <div id="options-graphe" className={`axiom-toolbar-options ${mobile ? (optionsOuvertes ? "contents" : "hidden") : "terminal-tools"}`}
         role={mobile && optionsOuvertes ? "dialog" : undefined} aria-label={mobile ? "Options du graphique" : undefined}>
       {mobile && <div className="axiom-options-heading">
         <div><strong className="text-sm text-text">Options du graphique</strong>
@@ -699,7 +744,7 @@ export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }:
       </div>}
 
       {/* Accès directs crypto / tradfi ; routage automatique au chargement. */}
-      <div className="flex gap-1">
+      {mobile && <div className="flex gap-1">
         {presets.map((preset) => (
           <button
             key={preset}
@@ -714,18 +759,17 @@ export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }:
             {preset}
           </button>
         ))}
-      </div>
-
-      <div className="mx-1 h-5 w-px bg-neutral-800" />
+      </div>}
 
       {/* Sélecteur de timeframe (grisé si non supporté par la source). */}
-      <div className="flex gap-1">
+      {!mobile && <div className="terminal-intervals" role="group" aria-label="Unités de temps">
         {TIMEFRAMES.map((tf) => {
           const unsupported = !supportedTf.includes(tf);
           const rcTf = raccourciTimeframe(tf);
           return (
             <button
               key={tf}
+              aria-pressed={timeframe === tf}
               type="button"
               disabled={unsupported}
               onClick={() => setTimeframe(tf)}
@@ -748,37 +792,25 @@ export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }:
             </button>
           );
         })}
-      </div>
-
-      <div className="mx-1 h-5 w-px bg-neutral-800" />
-
-      {/* Échelle de l'axe prix : linéaire / logarithmique / pourcentage. */}
-      <select
-        value={priceScale}
-        onChange={(e) => setPriceScale(e.target.value as PriceScaleType)}
-        className={CLASSES_CHAMP}
-        aria-label="Échelle de l'axe prix"
-        title="Échelle de l'axe prix"
-      >
-        <option value="normal">Linéaire</option>
-        <option value="log">Log</option>
-        <option value="percentage">%</option>
-      </select>
-
-      {/* Disposition de la grille multi-chart (1 / 2h / 2v / 4) — synchronisé avec ChartGrid. */}
-      <LayoutSwitcher />
-
-      <div className="mx-1 h-5 w-px bg-neutral-800" />
-
+        <select value={timeframe} className="interval-select" aria-label="Toutes les unités"
+          onChange={e => setTimeframe(e.target.value as Timeframe)}>
+          {Array.from(new Set([...TIMEFRAMES, timeframe])).map(tf =>
+            <option key={tf} disabled={!supportedTf.includes(tf)}>{tf}</option>)}
+        </select>
+      </div>}
+      <div className="mx-1 h-5 w-px bg-border" />
+      <ChartActions fermer={mobile ? fermerOptions : undefined} />
+      <div className="mx-1 h-5 w-px bg-border" />
       {/* Panneau des indicateurs @axiom (activer/désactiver). */}
-      <IndicateursLazy />
+      <div className="terminal-tool"><TerminalIcon name="indicators" /><IndicateursLazy /></div>
 
       {/* Panneau des stratégies (catégorie strategy — foyer exclusif). */}
-      <StrategiesLazy />
+      <div className="terminal-tool"><TerminalIcon name="layers" /><StrategiesLazy /></div>
 
       {/* Orderflow (M5) : CVD + footprint, alimenté par le flux de trades de la
           source active. Footprint sur toutes les sources à flux de trades ; pane CVD
           créé UNIQUEMENT sur Binance (seule source au split buy/sell historique). */}
+      <div className="terminal-flow">
       <button
         ref={declencheurFootprint}
         type="button"
@@ -811,8 +843,11 @@ export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }:
               : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
         }`}
       >
-        Orderflow
+        <TerminalIcon name="flow" /> Orderflow
       </button>
+      {!mobile && <button type="button" title="Réglages Footprint" aria-label="Réglages Footprint" disabled={noTradeStream}
+        aria-expanded={footprintPanelOpen} onClick={basculerFootprint}><TerminalIcon name="down" size={14} /></button>}
+      </div>
       {erreurFootprint && <ErreurChargement message="Réglages Footprint indisponibles." />}
       {mobile && <button type="button" onClick={basculerFootprint} disabled={noTradeStream}
         className="rounded border border-border px-2 text-xs text-text-dim">Réglages Footprint</button>}
@@ -836,9 +871,67 @@ export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }:
               : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
         }`}
       >
-        Profil Vol
+        <TerminalIcon name="profile" /><span>Profil Vol</span>
       </button>
 
+      {/* Fenêtre dédiée aux produits dérivés (ouvre même sans clé pour guider vers Réglages). */}
+      <button
+        type="button"
+        onClick={openDerivatives}
+        aria-label="Produits dérivés"
+        title="Voir les produits dérivés Coinalyze"
+        className="rounded px-2 py-1 text-xs bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+      >
+        Dérivés
+      </button>
+
+      {/* Menu compact des fenêtres non modales de la Phase 3 (ECO, NEWS, CORR…). */}
+      <div className="terminal-nav">
+      <FonctionsMenu />
+      {/* Playbooks 1-clic (B3) — découverte Toolbar en plus de ⌘K PLAY*. */}
+      <PlaybooksMenu />
+      </div>
+
+      {/* Export du graphe courant en PNG (téléchargement « SYMBOLE-TF-date.png »). */}
+      <button
+        type="button"
+        onClick={() => {
+          pousserToast(exportChartImage(symbol, timeframe) ? "PNG exporté" : "Aucun graphe à exporter");
+        }}
+        aria-label="Exporter PNG"
+        title="Exporter le graphe en image PNG"
+        className="rounded px-2 py-1 text-xs bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+      >
+        <TerminalIcon name="export" />{mobile && "Exporter PNG"}
+      </button>
+
+      {mobile && <WorkspaceMenu />}
+      <MenuDeroulant declencheur={<><TerminalIcon name="more" />{mobile && "Affichage et études"}</>}
+        chevron={false} titre="Affichage et études" ariaLabel="Affichage et études" align="right"
+        classePanneau="terminal-more w-80">
+        {() => <>
+          <div className="terminal-caption">Affichage</div>
+      {/* Échelle de l'axe prix : linéaire / logarithmique / pourcentage. */}
+      <select
+        value={priceScale}
+        onChange={(e) => setPriceScale(e.target.value as PriceScaleType)}
+        className={CLASSES_CHAMP}
+        aria-label="Échelle de l'axe prix"
+        title="Échelle de l'axe prix"
+      >
+        <option value="normal">Linéaire</option>
+        <option value="log">Log</option>
+        <option value="percentage">%</option>
+      </select>
+
+      {/* Disposition de la grille multi-chart (1 / 2h / 2v / 4) — synchronisé avec ChartGrid. */}
+      <LayoutSwitcher />
+
+          <div className="terminal-caption" title={avecRaccourci("Thème suivant", RC_THEME)}>Thème</div>
+          <ErrorBoundary scope="Thèmes" compact recovery="reload">
+            <Suspense fallback={null}><Themes /></Suspense>
+          </ErrorBoundary>
+          <div className="terminal-caption">Études du graphique principal</div>
       {/* Heatmap des liquidations RÉELLEMENT exécutées (flux perp Bybit/OKX) — même
           bascule que ⌘K LIQMARK / la fenêtre LIQ (les niveaux ESTIMÉS restent via
           ⌘K LIQEST). Grisé hors perp (tradfi / synthétique : aucun flux de liquidations). */}
@@ -892,41 +985,13 @@ export function Toolbar({ optionsOuvertes = false, onOptionsChange = () => {} }:
         Revenus
       </button>
 
-      {/* Fenêtre dédiée aux produits dérivés (ouvre même sans clé pour guider vers Réglages). */}
-      <button
-        type="button"
-        onClick={openDerivatives}
-        title="Voir les produits dérivés Coinalyze"
-        className="rounded px-2 py-1 text-xs bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
-      >
-        Produits dérivés
-      </button>
-
-      {/* Menu compact des fenêtres non modales de la Phase 3 (ECO, NEWS, CORR…). */}
-      <FonctionsMenu />
-      {/* Playbooks 1-clic (B3) — découverte Toolbar en plus de ⌘K PLAY*. */}
-      <PlaybooksMenu />
-
-      {/* Export du graphe courant en PNG (téléchargement « SYMBOLE-TF-date.png »). */}
-      <button
-        type="button"
-        onClick={() => {
-          pousserToast(exportChartImage(symbol, timeframe) ? "PNG exporté" : "Aucun graphe à exporter");
-        }}
-        title="Exporter le graphe en image PNG"
-        className="rounded px-2 py-1 text-xs bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
-      >
-        Exporter PNG
-      </button>
-
-      {/* Workspaces + thème (poussés à droite). */}
-      <div className="ml-auto flex items-center gap-2">
-        <WorkspaceMenu />
-        <span className="text-xs text-neutral-500" title={avecRaccourci("Thème suivant", RC_THEME)}>
-          Thème
-        </span>
-        <ThemeSwitcher />
-      </div>
+        </>}
+      </MenuDeroulant>
+      {!mobile && <button type="button" aria-label={sidebarVisible ? "Replier les panneaux" : "Afficher les panneaux"}
+        title={sidebarVisible ? "Replier les panneaux" : "Afficher les panneaux"} aria-expanded={sidebarVisible}
+        aria-controls="panneaux-terminal" onClick={onToggleSidebar}>
+        <TerminalIcon name="panel" size={20} />
+      </button>}
       </div>
     </header>
 

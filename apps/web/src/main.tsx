@@ -1,6 +1,11 @@
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { chartStyleStore } from "./store/chartStyle";
+import { marketStore } from "./store/market";
+import { onboardingStore } from "./store/onboarding";
+import { indicatorsStore } from "./store/indicators";
+import { vueCourbe } from "./lib/vueCourbe";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { enablePersistence, hydrateStores } from "./store/persist";
 import { startMacroHistoryPolling } from "./store/macroHistory";
@@ -10,16 +15,24 @@ import { startRegimePolling } from "./store/regime";
 // premier rendu (pas de flash « dark -> thème persisté » au rechargement).
 import "./store/theme";
 import "./index.css";
+import "./terminal.css";
 import { initializeServerCredentials } from "./store/serverCredentials";
 
 async function bootstrap(): Promise<void> {
   await initializeServerCredentials();
 
-  // Restaure l'état persisté AVANT le rendu (stores à jour dès le premier montage),
-  // puis active la sauvegarde automatique sur changement.
-  hydrateStores();
-  seedMacroHistoryFromPersistedMcap();
-  enablePersistence();
+  if (vueCourbe) {
+    // Seule l'apparence est partagée. Ne pas restaurer ni sauvegarder les fenêtres
+    // et les études du terminal principal pendant la consultation de cette vue.
+    onboardingStore.setState({ completed: true });
+    chartStyleStore.setState({ mode: "line" });
+    indicatorsStore.getState().setAll([{ defId: "volume", params: {} }]);
+    marketStore.getState().setMarket({ exchange: "binance", symbol: "BTCUSDT", timeframe: "1h" });
+  } else {
+    hydrateStores();
+    seedMacroHistoryFromPersistedMcap();
+    enablePersistence();
+  }
 
   // Échantillonnage central de la capitalisation totale crypto (CoinGecko n'expose
   // pas l'historique en gratuit) : construit une série persistée VERS L'AVANT,

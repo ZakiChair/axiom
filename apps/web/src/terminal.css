@@ -1,0 +1,313 @@
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* Le terminal conserve les palettes et les réglages des espaces de travail. */
+.axiom-app {
+  --selection: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --hover: color-mix(in srgb, var(--text) 6%, var(--surface));
+  font-variant-numeric: tabular-nums;
+}
+.axiom-app :focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.axiom-sidebar { width: clamp(300px, 22vw, 370px); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.axiom-app:not(.axiom-mobile) .axiom-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 0 clamp(10px, 1.25vw, 24px);
+  padding: 0 16px;
+  font-size: 13px;
+}
+.terminal-actions, .terminal-brand, .terminal-market, .terminal-symbol, .terminal-quote,
+.terminal-stats, .terminal-presets, .terminal-tools, .terminal-intervals, .terminal-tool,
+.terminal-nav, .terminal-flow { display: flex; align-items: center; }
+.terminal-brand {
+  gap: 10px;
+  padding: 0 20px 0 4px;
+  border-right: 1px solid var(--border);
+}
+.terminal-brand .axiom-wordmark { font-size: 18px; font-weight: 765; letter-spacing: .13em; }
+.terminal-market {
+  flex: 1;
+  min-width: 0;
+  height: 68px;
+  gap: clamp(8px, calc(4vw - 49px), 32px);
+  container-type: inline-size;
+}
+.terminal-symbol { gap: 10px; text-align: left; min-width: 90px; border-radius: 8px; padding: 5px; }
+.terminal-symbol:hover { background: var(--hover); }
+.terminal-symbol > span { display: block; max-width: 175px; }
+.terminal-symbol strong, .terminal-symbol small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.terminal-symbol strong { font-weight: 640; font-size: 17px; letter-spacing: -.02em; }
+.terminal-symbol strong span { font-weight: 470; }
+.terminal-symbol small, .terminal-symbol > svg:last-child { color: var(--text-dim); }
+.terminal-symbol small { font-size: 11px; }
+.terminal-quote { gap: 9px; white-space: nowrap; flex: none; }
+.terminal-price { font-size: 21px; font-weight: 625; letter-spacing: -.03em; }
+.terminal-change {
+  font-size: 12px;
+  font-weight: 570;
+  border-radius: 5px;
+  padding: 4px 7px;
+  background: color-mix(in srgb,currentColor 10%,transparent);
+}
+.terminal-stats { gap: 14px; margin-left: 9px; }
+.terminal-stats > span { display: grid; gap: 2px; font-size: 12px; font-weight: 540; }
+.terminal-stats > span > span:first-child { color: var(--text-dim); font-size: 11px; font-weight: 440; }
+@container (572px <= width < 665px) {
+  .terminal-symbol > svg:last-child { display: none; }
+  .terminal-symbol { gap: 8px; }
+  .terminal-stats { gap: 11px; margin-left: 4px; }
+  .terminal-price { font-size: 20px; }
+}
+@container (width < 572px) { .terminal-stats { display: none; } }
+@container (width < 450px) { .terminal-price { font-size: 16px; } .terminal-symbol { gap: 5px; } }
+@container (width < 385px) { .terminal-symbol > svg { display: none; } .terminal-quote { align-items: start; } .terminal-change { padding: 0; background: transparent; } }
+.terminal-presets { gap: 1px; }
+.terminal-presets button { font-size: 11px; padding: 6px; font-weight: 540; color: var(--text-dim); border-radius: 6px; }
+.terminal-actions { gap: 6px; }
+.terminal-command kbd { font: 500 11px Inter, system-ui, sans-serif; }
+.terminal-actions :is(button, kbd) { white-space: nowrap; }
+.axiom-toolbar > .axiom-pair-search > div:first-child > :is(button,input) {
+  border-radius: 7px; height: 34px; border-color: var(--border); font-size: 12px;
+}
+.axiom-toolbar > .axiom-pair-search > div:first-child > input { padding: 0 11px; }
+.axiom-toolbar > .axiom-pair-search > div:first-child > input:focus { border-color: var(--accent); }
+.terminal-tools {
+  flex: 0 0 calc(100% + 32px);
+  margin: 0 -16px;
+  min-height: 51px;
+  gap: 4px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.terminal-intervals { gap: 2px; }
+.interval-select { display: none; color: var(--accent); background: var(--selection); border-radius: 6px; padding: 6px; }
+.terminal-nav { margin-left: auto; gap: 3px; }
+.terminal-actions > button, .terminal-actions > div > button,
+.terminal-tools > button, .terminal-tools > div > button, .terminal-nav > div > button,
+.terminal-tool > div > button, .terminal-tool > div > div > button {
+  min-height: 34px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--n-300);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-weight: 510;
+  font-size: 12.5px;
+  white-space: nowrap;
+  background: transparent;
+}
+.terminal-actions > .terminal-command { border-color: var(--border); }
+.terminal-tools .terminal-intervals > button { padding: 0 8px; }
+.terminal-tool { position: relative; }
+.terminal-tool > svg { position: absolute; left: 9px; color: var(--n-300); pointer-events: none; }
+.terminal-tool > div > button, .terminal-tool > div > div > button { padding-left: 33px; }
+.terminal-tool button > span.ml-1 { margin: 0; color: var(--text-dim); }
+.terminal-flow > button:first-child { padding-right: 3px; }
+.terminal-flow > button:last-child { padding: 0 4px; }
+.axiom-toolbar :is(.terminal-tools, .terminal-presets, .terminal-actions) button:enabled:hover {
+  background-color: var(--hover); color: var(--text);
+}
+.axiom-toolbar :is(.terminal-tools,.terminal-presets,.terminal-actions) button:is([aria-pressed=true],[aria-expanded=true]):enabled {
+  color: var(--accent); background-color: var(--selection);
+}
+.terminal-tools button:disabled { cursor: not-allowed; opacity: .45; }
+.terminal-more { display: grid; padding: 14px; gap: 8px; }
+.terminal-more > button { padding: 9px; text-align: left; }
+.terminal-more > div[role=group] button { flex: 1; min-height: 30px; }
+.terminal-caption { margin-top: 5px; font-size: 12px; font-weight: 570; color: var(--text-dim); }
+.axiom-toolbar .axiom-menu-mobile {
+  border-color: var(--border); border-radius: 12px;
+  box-shadow: 0 18px 46px #0005;
+}
+.axiom-toolbar .axiom-menu-mobile [role=menuitem] { min-height: 30px; }
+.axiom-app:not(.axiom-mobile) [data-chart-banner] {
+  top: 10px; left: 12px; max-width: calc(100% - 24px);
+  background: color-mix(in srgb,var(--bg) 84%,transparent); border: none;
+  border-radius: 6px; font-size: 12px; padding: 4px;
+}
+.axiom-status {
+  display: flex; align-items: center; flex: none;
+  border-top: 1px solid var(--border); background: var(--surface);
+}
+.axiom-status .axiom-session-strip { min-height: 32px; border: 0; }
+.axiom-status .axiom-ticker {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+  border-left: 1px solid var(--border);
+  mask-image: linear-gradient(to right,transparent,black 20px,black calc(100% - 20px),transparent);
+}
+.axiom-status .axiom-ticker a { color: var(--text-dim); }
+.axiom-onboarding .axiom-onboarding-dialog { border-radius: 16px; }
+.axiom-onboarding .axiom-onboarding-dialog h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.03em; }
+.axiom-onboarding-dialog > header, .axiom-onboarding-dialog > div.space-y-3 { padding: 20px 24px; }
+.axiom-onboarding-dialog > div.space-y-3 { font-size: 14px; }
+@media (max-width: 1440px) {
+  .terminal-tools { gap: 1px; }
+  .terminal-intervals { gap: 0; }
+  .terminal-tools .terminal-intervals > button { padding: 0 6px; }
+  .terminal-tools > button, .terminal-tools > div > button, .terminal-nav > div > button { padding-inline: 6px; }
+  .terminal-presets button { padding-inline: 5px; }
+  .axiom-toolbar > .axiom-pair-search > div:first-child > input { width: 152px; }
+}
+@media (max-width: 1239px) {
+  .terminal-presets { display: none; }
+  .terminal-intervals button:nth-child(n+6) { display: none; }
+  .terminal-intervals .interval-select { display: block; }
+  .terminal-tool > svg, .terminal-flow > button > svg:not([width="14"]), .terminal-tools > button > svg:has(+span) { display: none; }
+  .terminal-tool > div > button, .terminal-tool > div > div > button { padding: 0 7px; }
+}
+@media (max-width: 1049px) {
+  .terminal-brand .axiom-wordmark, .terminal-command kbd, .terminal-intervals button:nth-child(n+3) { display: none; }
+  .terminal-brand { padding-right: 12px; }
+  .terminal-market { height: 58px; }
+  .terminal-intervals .interval-select { display: block; }
+  .terminal-tools { padding-inline: 5px; }
+  .terminal-tools button { font-size: 11px; }
+  .terminal-tools > button, .terminal-tools > div > button, .terminal-nav > div > button { padding-inline: 4px; }
+  .terminal-tools .terminal-tool button > span.ml-1 { display: none; }
+  .terminal-actions > div > button span.truncate { max-width: 60px; }
+  .terminal-quote { gap: 6px; }
+
+}
+@media (max-width: 900px) {
+  .terminal-tools .terminal-intervals > button { display: none; }
+  .terminal-brand { display: none; }
+  .terminal-tools { gap: 0; }
+  .terminal-tools > div.w-px { display: none; }
+  .terminal-tool > div > button, .terminal-tool > div > div > button { padding-inline: 4px; }
+}
+.axiom-mobile .axiom-status { flex-direction: column; align-items: stretch; }
+.axiom-mobile .axiom-status .axiom-session-strip { width: 100%; min-width: 0; gap: 6px; justify-content: space-between; padding-inline: 9px; font-size: 10px; }
+.axiom-mobile .axiom-status .axiom-session-strip > button:first-child span:last-child,
+.axiom-mobile .axiom-status .axiom-session-strip > [aria-hidden] { display: none; }
+.axiom-mobile .axiom-status .axiom-ticker-mobile { font-size: 11px; }
+.axiom-mobile .axiom-toolbar > .axiom-pair-search > div:first-child > input { width: 100%; min-width: 0; }
+.axiom-mobile .terminal-nav { display: contents; }
+.axiom-mobile .terminal-tool > svg { display: none; }
+.axiom-mobile .terminal-flow button { display: inline-flex; align-items: center; gap: 6px; }
+.axiom-mobile .axiom-toolbar-options > button { display: flex; align-items: center; gap: 6px; }
+.axiom-mobile-navigation > button { display: inline-flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; }
+.axiom-mobile-navigation > button[aria-expanded=true] { background: var(--selection); color: var(--accent); }
+/* Les statistiques sont accessibles même quand la place manque dans l’en-tête. */
+.terminal-summary { position: relative; }
+.terminal-summary > button { display: none; color: var(--text-dim); padding: 6px 4px; font-size: 11px; }
+.terminal-market { z-index: 15; }
+@container (width < 572px) {
+  .terminal-summary > button { display: block; }
+  .terminal-summary > button[aria-expanded=true] + .terminal-stats {
+    display: flex;
+    position: absolute;
+    right: -15px;
+    top: calc(100% + 7px);
+    padding: 14px;
+    gap: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 12px 28px #0005;
+  }
+}
+@container (width < 385px) {
+  .terminal-quote { display: grid; grid-template-columns: auto auto; gap: 1px 6px; }
+  .terminal-summary { grid-area: 1 / 2 / 3 / 3; }
+}
+.terminal-quote:has(.terminal-summary > button[aria-expanded=true]) { z-index: 1; }
+.axiom-toolbar :is(.axiom-pair-search, .terminal-nav) .axiom-menu-mobile { padding: 7px; }
+.axiom-toolbar .axiom-pair-search .axiom-menu-mobile { left: auto; right: 0; width: 334px; }
+.axiom-toolbar .axiom-pair-search .axiom-menu-mobile:has(.axiom-synth-grid) { width: 480px; }
+.axiom-toolbar .axiom-pair-search [role=option] { padding-block: 9px; text-align: left; font-weight: 530; }
+.axiom-toolbar .axiom-pair-search [role=option][aria-selected=true] { background: var(--selection); color: var(--accent); }
+.market-suggestions { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; padding: 8px; }
+.market-suggestions span { grid-column: 1/-1; font-size: 12px; color: var(--text-dim); }
+.market-suggestions button { font-size: 12px; padding: 8px 4px; border-radius: 6px; background: var(--hover); }
+.market-suggestions button:hover { background: var(--selection); color: var(--accent); }
+.axiom-mobile-navigation > div > div > button { display: flex; flex-direction: column; gap: 3px; justify-content: center; border: 0; }
+.axiom-mobile-navigation button { font-size: 10px; font-weight: 500; }
+.axiom-mobile-navigation > button, .axiom-mobile-navigation > div > div > button { border-radius: 7px; }
+.axiom-onboarding-dialog > footer > button:first-child { font-size: 13px; color: var(--text); }
+.axiom-onboarding-dialog > footer > button:last-child { background: var(--accent); color: var(--accent-ink); font-weight: 630; }
+
+/* Accès au tracé et au cadrage sans ouvrir le sélecteur d’études. */
+.chart-actions { display: flex; flex: none; gap: 2px; align-items: center; }
+.chart-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.terminal-tools .chart-actions > button { padding-inline: 7px; }
+.terminal-tools .chart-actions > button span { display: none; }
+@media (min-width: 1470px) {
+  .terminal-tools .chart-actions > button:first-child span { display: inline; }
+}
+@media (min-width: 1240px) and (max-width: 1349px) {
+  .terminal-tools .terminal-intervals > button { padding-inline: 5px; }
+  .terminal-tool > svg { display: none; }
+  .terminal-tool > div > button, .terminal-tool > div > div > button { padding-inline: 6px; }
+}
+@media (max-width: 1099px) {
+  .terminal-tools .terminal-intervals > button:nth-child(n+3) { display: none; }
+  .terminal-tools .chart-actions > button { padding-inline: 4px; }
+}
+@media (max-width: 950px) {
+  .terminal-tools .terminal-intervals > button { display: none; }
+  .terminal-tools .chart-actions { gap: 0; }
+}
+.axiom-mobile .chart-actions { width: 100%; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.axiom-mobile .chart-actions button { min-height: 44px; font-size: 12px; border-radius: 7px; }
+.axiom-mobile .chart-actions button[aria-pressed=true] { background: var(--selection); color: var(--accent); }
+.terminal-preview {
+  margin-inline: auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.terminal-preview a { color: var(--accent); font-weight: 550; padding: 7px 0; }
+.terminal-preview a:hover { text-decoration: underline; }
+.axiom-mobile .terminal-preview { margin: 0; }
+@media (min-width: 1200px) and (max-width: 1239px), (min-width: 1295px) and (max-width: 1349px) {
+  .terminal-tools .chart-actions > button:first-child span { display: inline; }
+}
+
+.chart-loading {
+  width: min(420px, 100%);
+  max-height: 95%;
+  overflow-y: auto;
+  text-align: center;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.chart-loading:not(:has(.chart-history)) { width: min(310px, 100%); }
+[aria-busy=true] > .chart-loading > p:first-child::before {
+  content: "";
+  display: inline-block;
+  margin-right: 9px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [aria-busy=true] > .chart-loading > p:first-child::before { animation: spin 1s linear infinite; }
+}
+.chart-history { padding-top: 15px; margin-top: 15px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-dim); }
+.chart-history figcaption { color: var(--ui-amber); font-size: 12px; margin-bottom: 12px; font-weight: 550; }
+.chart-history strong { font-size: 18px; color: var(--text); }
+.chart-history svg { width: 100%; margin: 4px 0; }

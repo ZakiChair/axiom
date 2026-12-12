@@ -33,6 +33,7 @@ import { indicatorsStore } from "../store/indicators";
 // custom, VPFR, picker AVWAP, rect) pour vérifier que « rect » y figure bien.
 const { registeredOverlayNames } = vi.hoisted(() => ({ registeredOverlayNames: [] as string[] }));
 vi.mock("klinecharts", () => ({
+  TooltipShowRule: { Always: "always", None: "none" },
   registerOverlay: (opts: { name: string }) => {
     registeredOverlayNames.push(opts.name);
   },
@@ -99,11 +100,33 @@ function readStoredCount(localStorage: Storage, key = SLOT0_KEY): number {
   return all[key]?.length ?? 0;
 }
 
-describe("drawing.ts — exportChartImage sans graphe actif", () => {
+describe("drawing.ts — exportChartImage", () => {
   // Aucun chart lié (état initial du module, `activeChart === null`) : l'export sort
   // en amont avec `false` SANS toucher au DOM (pas de `document` en env. Node de test).
   it("renvoie false quand aucun graphe n'est actif", () => {
     expect(exportChartImage("BTCUSDT", "1h")).toBe(false);
+  });
+
+  it("nomme le PNG selon la vue active, même si l'appelant passe le marché maître", () => {
+    const maitre = createMockChart().chart;
+    const vue = createMockChart().chart;
+    vue.setStyles = vi.fn();
+    vue.getConvertPictureUrl = vi.fn(() => "data:image/png;base64,");
+    const lien = { download: "", click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", { documentElement: {}, createElement: () => lien, body: { appendChild: vi.fn() } });
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "#101219" }));
+    try {
+      bindChart(maitre, { exchange: EXCHANGE, symbol: "BTCUSDT", timeframe: "1h" }, 0);
+      bindChart(vue, { exchange: EXCHANGE, symbol: "ETHUSDT", timeframe: "4h" }, 1);
+      setFocusChart(1);
+      expect(exportChartImage("BTCUSDT", "1h")).toBe(true);
+      expect(lien.download).toMatch(/^ETHUSDT-4h-\d{4}-\d{2}-\d{2}\.png$/);
+      expect(lien.click).toHaveBeenCalledOnce();
+    } finally {
+      unbindChart(vue);
+      unbindChart(maitre);
+      vi.unstubAllGlobals();
+    }
   });
 });
 

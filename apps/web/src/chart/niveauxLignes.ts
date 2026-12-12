@@ -97,7 +97,7 @@ export class NiveauxLignesController {
   };
 
   /** Le viewport bouge : les lignes ne changent pas, seul leur Y se recalcule → repeindre. */
-  private readonly onViewport = (): void => {
+  readonly onViewport = (): void => {
     this.dirty = true;
     this.render();
   };

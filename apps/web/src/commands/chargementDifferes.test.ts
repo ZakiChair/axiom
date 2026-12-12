@@ -6,8 +6,8 @@
 import { describe, it, expect, vi } from "vitest";
 
 // Mêmes neutralisations que registry.test.ts (modules à effet de bord hors navigateur).
-vi.mock("../store/theme", () => ({
-  THEMES: ["dark", "bloomberg", "matrix", "cute", "aurora"] as const,
+vi.mock("../store/theme", async () => ({
+  ...await import("../store/themeCatalog"),
   themeStore: { getState: () => ({ theme: "dark", setTheme: () => {} }), subscribe: () => () => {} },
 }));
 vi.mock("../chart/drawing", () => ({ exportChartImage: () => {}, clearAllOverlays: () => {}, getActiveChart: () => null, setFocusChart: () => {} }));

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Chart } from "klinecharts";
+import { registerIndicator, type Chart } from "klinecharts";
 import type { Candle, IndicatorResult } from "@axiom/types";
 import type { ActiveIndicator } from "../store/indicators";
 import { ChartIndicators } from "./indicators";
 import { auxProvider, type AuxStatus } from "./auxProvider";
 
 vi.mock("klinecharts", () => ({
-  registerIndicator: () => {},
+  registerIndicator: vi.fn(),
   registerOverlay: () => {},
   IndicatorSeries: { Normal: "normal", Price: "price", Volume: "volume" },
 }));
@@ -32,6 +32,16 @@ function monter(instance: ActiveIndicator) {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+it("Volume reprend les couleurs du thème selon le sens de chaque bougie, y compris à plat", () => {
+  monter({ instanceId: "volume-brut", defId: "volume", params: {}, couleurIdx: 0 });
+  const figure = vi.mocked(registerIndicator).mock.calls.at(-1)?.[0].figures?.[0];
+  expect(figure?.type).toBe("bar");
+  const ohlc = { upColor: "hausse", downColor: "baisse", noChangeColor: "stable" };
+  const style = figure?.styles as (data: { current: { kLineData: { open: number; close: number } } }, ind: unknown, theme: { ohlc: typeof ohlc }) => { color: string };
+  const couleur = (close: number) => style({ current: { kLineData: { open: 10, close } } }, {}, { ohlc }).color;
+  expect([couleur(11), couleur(9), couleur(10)]).toEqual(["hausse", "baisse", "stable"]);
+});
 
 describe("stratégies de positionnement — intégration du contrôleur aux", () => {
   const instances: ActiveIndicator[] = [

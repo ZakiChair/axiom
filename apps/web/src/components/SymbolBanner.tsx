@@ -10,7 +10,9 @@
  *  - variation 24 h : abonnement `subscribeTickers` existant (data/ticker.ts) ;
  *  - prix / H-L / volume : dérivés du buffer de bougies (marketStore), fenêtre 24 h.
  */
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { MarketHeader } from "./MarketHeader";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import type { Candle, ExchangeId, Timeframe, Unsubscribe } from "@axiom/types";
 import { marketStore } from "../store/market";
@@ -380,6 +382,10 @@ function BoutonsRatio({
 }
 
 export function SymbolBanner() {
+  const marketHeader = useContext(MarketHeader);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const headerPrice = useRef<HTMLSpanElement>(null);
+  const headerChange = useRef<HTMLSpanElement>(null);
   const mobile = useMobileLayout();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const exchange = useStore(marketStore, (s) => s.exchange);
@@ -434,6 +440,7 @@ export function SymbolBanner() {
           : "var(--down)";
       if (priceRef.current) priceRef.current.style.color = color;
       if (changeRef.current) changeRef.current.style.color = color;
+      if (headerChange.current) headerChange.current.style.color = color;
     };
 
     /** Recalcule prix + H/L/volume 24 h depuis le buffer de bougies (écritures DOM directes). */
@@ -442,12 +449,15 @@ export function SymbolBanner() {
       const last = candles.at(-1);
       if (last === undefined) {
         if (priceRef.current) priceRef.current.textContent = "—";
+        if (headerPrice.current) headerPrice.current.textContent = "—";
         if (highRef.current) highRef.current.textContent = "—";
         if (lowRef.current) lowRef.current.textContent = "—";
         if (volRef.current) volRef.current.textContent = "—";
         return;
       }
-      if (priceRef.current) priceRef.current.textContent = formatValeurBandeau(last.close, pct);
+      const close = formatValeurBandeau(last.close, pct);
+      if (priceRef.current) priceRef.current.textContent = close;
+      if (headerPrice.current) headerPrice.current.textContent = close;
       const stats = rolling24h(candles, Date.now());
       if (highRef.current) highRef.current.textContent = stats ? formatValeurBandeau(stats.high, pct) : "—";
       if (lowRef.current) lowRef.current.textContent = stats ? formatValeurBandeau(stats.low, pct) : "—";
@@ -468,6 +478,7 @@ export function SymbolBanner() {
     // Nouvelle identité : la variation de l'ancien symbole est effacée AVANT toute
     // souscription (elle ne sera ré-écrite que si la nouvelle source a un ticker).
     resetVariation24h(changeRef.current);
+    resetVariation24h(headerChange.current);
 
     // État initial (le backfill a pu déjà remplir le buffer avant ce montage).
     updateFromCandles();
@@ -479,6 +490,7 @@ export function SymbolBanner() {
     const unsubTicker = subscribeSymbolBannerTicker(exchange, symbol, (u) => {
       changePct = u.changePercent;
       if (changeRef.current) changeRef.current.textContent = formatPct(u.changePercent);
+      if (headerChange.current) headerChange.current.textContent = formatPct(u.changePercent);
       applyColor();
     });
 
@@ -495,7 +507,13 @@ export function SymbolBanner() {
     };
   // `exchange` est une partie de l'identité : un changement de source à symbole égal doit
   // aussi remplacer l'abonnement ticker, sinon la variation 24 h resterait celle de l'ancienne.
-  }, [exchange, symbol, timeframe]);
+  }, [exchange, symbol, timeframe, marketHeader]);
+
+  const stats = <>
+    <span><span>{marketHeader ? "Haut 24 h" : "H "}</span><span ref={highRef} className="text-text">—</span></span>
+    <span><span>{marketHeader ? "Bas 24 h" : "L "}</span><span ref={lowRef} className="text-text">—</span></span>
+    {!enPourcentage && <span><span>{marketHeader ? "Volume 24 h" : "Vol "}</span><span ref={volRef} className="text-text">—</span></span>}
+  </>;
 
   return (
     <div data-chart-banner data-chart-entete className={`pointer-events-none absolute top-2 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-border bg-surface/80 text-xs tabular-nums text-text-dim backdrop-blur-sm ${mobile ? "left-1 right-1 px-2" : "left-2 px-2.5 py-1"}`}>
@@ -520,15 +538,19 @@ export function SymbolBanner() {
         <span className="text-text-dim">jambe tradfi : dernier close (marché fermé)</span>
       )}
       <BoutonsRatio exchange={exchange} symbol={symbol} timeframe={timeframe} />
-      <span>
-        H <span ref={highRef} className="text-text">—</span>
-      </span>
-      <span>
-        L <span ref={lowRef} className="text-text">—</span>
-      </span>
-      {!enPourcentage && <span>
-        Vol <span ref={volRef} className="text-text">—</span>
-      </span>}
+      {marketHeader ? createPortal(<>
+        <span ref={headerPrice} className="terminal-price">—</span>
+        <span ref={headerChange} className="terminal-change" title="Variation sur 24 h">—</span>
+        <div className="terminal-summary">
+          <button type="button" aria-label="Statistiques sur 24 h" aria-expanded={statsOpen}
+            aria-controls="stats-24h" onBlur={() => setStatsOpen(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") { event.preventDefault(); setStatsOpen(false); }
+            }}
+            onClick={() => setStatsOpen(!statsOpen)}>24 h ▾</button>
+          <div id="stats-24h" className="terminal-stats">{stats}</div>
+        </div>
+      </>, marketHeader) : stats}
       <span>
         ⏱ <span ref={countdownRef} className="text-text">—</span>
       </span>

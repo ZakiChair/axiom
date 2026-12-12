@@ -11,7 +11,7 @@
  * positionnée en `fixed` (et non en absolute) pour échapper au `overflow` de la
  * barre — sinon elle serait rognée dès que la liste défile.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import {
   drawingStore,
@@ -27,23 +27,27 @@ import {
 } from "../chart/fibonacci";
 import { marketStore } from "../store/market";
 import { useMobileLayout } from "../hooks/useMobileLayout";
+import { TerminalIcon } from "./TerminalIcon";
+import "./drawing-toolbar.css";
 
 /** Props communes aux icônes (trait fin, hérite la couleur du bouton). */
 const ICON_PROPS = {
   viewBox: "0 0 24 24",
   fill: "none",
   stroke: "currentColor",
-  strokeWidth: 1.8,
+  strokeWidth: 1.7,
   strokeLinecap: "round" as const,
   strokeLinejoin: "round" as const,
-  className: "h-4 w-4",
+  width: 20,
+  height: 20,
+  "aria-hidden": true,
 };
 
 /** Curseur (flèche de sélection). */
 function CursorIcon() {
   return (
     <svg {...ICON_PROPS}>
-      <path d="M5 3l6 16 2.2-6.3L19.5 11 5 3z" />
+      <path d="M4 4l6 16 2.6-7.4L20 10zM13 13l7 7" />
     </svg>
   );
 }
@@ -52,11 +56,10 @@ function CursorIcon() {
 function RulerIcon() {
   return (
     <svg {...ICON_PROPS}>
-      <rect x="3" y="9" width="18" height="6" rx="1" />
-      <line x1="7" y1="9" x2="7" y2="12" />
-      <line x1="11" y1="9" x2="11" y2="12" />
-      <line x1="15" y1="9" x2="15" y2="12" />
-      <line x1="19" y1="9" x2="19" y2="12" />
+      <g transform="rotate(-45 12 12)">
+        <rect x="2" y="8" width="20" height="8" rx="1.5" />
+        <path d="M6 8v3m4-3v2m4-2v3m4-3v2" />
+      </g>
     </svg>
   );
 }
@@ -65,7 +68,7 @@ function RulerIcon() {
 function TrendLineIcon() {
   return (
     <svg {...ICON_PROPS}>
-      <line x1="4" y1="20" x2="20" y2="4" />
+      <path d="M5.5 18.5l13-13" />
       <circle cx="4" cy="20" r="2" />
       <circle cx="20" cy="4" r="2" />
     </svg>
@@ -76,7 +79,8 @@ function TrendLineIcon() {
 function HorizontalLineIcon() {
   return (
     <svg {...ICON_PROPS}>
-      <line x1="3" y1="12" x2="21" y2="12" />
+      <path d="M2 12h7m6 0h7" />
+      <circle cx="12" cy="12" r="2.5" />
     </svg>
   );
 }
@@ -85,7 +89,9 @@ function HorizontalLineIcon() {
 function RectIcon() {
   return (
     <svg {...ICON_PROPS}>
-      <rect x="4" y="6" width="16" height="12" rx="1" />
+      <path d="M4 6v13h14M6 4h14v13" />
+      <rect x="2" y="2" width="4" height="4" />
+      <rect x="18" y="17" width="4" height="4" />
     </svg>
   );
 }
@@ -119,9 +125,7 @@ function FibTrendIcon() {
 function VolumeRangeIcon() {
   return (
     <svg {...ICON_PROPS}>
-      <line x1="21" y1="6" x2="9" y2="6" />
-      <line x1="21" y1="12" x2="4" y2="12" />
-      <line x1="21" y1="18" x2="13" y2="18" />
+      <path d="M20 5H10v3h10zm0 6H4v3h16zm0 6h-7v3h7z" />
     </svg>
   );
 }
@@ -217,58 +221,47 @@ function PriceChannelIcon() {
   );
 }
 
-/** Réglages Fibonacci (curseurs / sliders). */
-function SlidersIcon() {
-  return (
-    <svg {...ICON_PROPS}>
-      <line x1="4" y1="8" x2="20" y2="8" />
-      <circle cx="9" cy="8" r="2" />
-      <line x1="4" y1="16" x2="20" y2="16" />
-      <circle cx="15" cy="16" r="2" />
-    </svg>
-  );
-}
-
 /** Corbeille (« Effacer tout »). */
 function TrashIcon() {
   return (
     <svg {...ICON_PROPS}>
-      <path d="M4 7h16" />
+      <path d="M4 7h16m-10 4v5m4-5v5" />
       <path d="M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2" />
       <path d="M6 7l1 13a1 1 0 001 1h8a1 1 0 001-1l1-13" />
     </svg>
   );
 }
 
-/** Définition d'un outil de dessin (id store + libellé infobulle + icône). */
 interface ToolDef {
   id: DrawingToolId;
   label: string;
+  hint: string;
   Icon: () => JSX.Element;
 }
 
+// Sur le bureau les variantes partagent un bouton. Sur téléphone, les outils
+// restent tous accessibles dans la liste, sans dépendre du survol.
 const TOOLS: ToolDef[] = [
-  { id: "cursor", label: "Curseur", Icon: CursorIcon },
-  {
-    id: "measure",
-    label: "Règle de mesure — clic-glisser (raccourci : Shift+glisser, marche avec n'importe quel outil)",
-    Icon: RulerIcon,
-  },
-  { id: "trendLine", label: "Droite de tendance", Icon: TrendLineIcon },
-  { id: "ray", label: "Rayon", Icon: RayIcon },
-  { id: "extended", label: "Droite étendue", Icon: ExtendedIcon },
-  { id: "horizontalLine", label: "Ligne horizontale", Icon: HorizontalLineIcon },
-  { id: "horizontalRay", label: "Rayon horizontal", Icon: HorizontalRayIcon },
-  { id: "verticalLine", label: "Ligne verticale", Icon: VerticalLineIcon },
-  { id: "priceLine", label: "Ligne de prix", Icon: PriceLineIcon },
-  { id: "parallelChannel", label: "Canal parallèle", Icon: ParallelChannelIcon },
-  { id: "priceChannel", label: "Canal de prix", Icon: PriceChannelIcon },
-  { id: "rect", label: "Rectangle", Icon: RectIcon },
-  { id: "position", label: "Position (entrée, stop, cible)", Icon: PositionIcon },
-  { id: "fib", label: "Retracement de Fibonacci", Icon: FibIcon },
-  { id: "fibTrend", label: "Fibonacci selon tendance", Icon: FibTrendIcon },
-  { id: "volumeRange", label: "Profil de volume (plage)", Icon: VolumeRangeIcon },
-  { id: "avwapAnchor", label: "Ancrage VWAP (clic sur une bougie)", Icon: AnchorIcon },
+  { id: "cursor", label: "Curseur", hint: "Sélectionnez un dessin pour le modifier", Icon: CursorIcon },
+  { id: "trendLine", label: "Droite de tendance", hint: "Placez deux points", Icon: TrendLineIcon },
+  { id: "horizontalLine", label: "Ligne horizontale", hint: "Choisissez un niveau de prix", Icon: HorizontalLineIcon },
+  { id: "rect", label: "Rectangle", hint: "Placez deux coins opposés", Icon: RectIcon },
+  { id: "measure", label: "Règle de mesure", hint: "Cliquez et glissez · Maj + glisser avec tout outil", Icon: RulerIcon },
+  { id: "fib", label: "Retracement de Fibonacci", hint: "Reliez deux extrêmes", Icon: FibIcon },
+  { id: "position", label: "Position (entrée, stop, cible)", hint: "Placez l’entrée, le stop puis la cible", Icon: PositionIcon },
+  { id: "volumeRange", label: "Profil de volume (plage)", hint: "Délimitez la plage en deux points", Icon: VolumeRangeIcon },
+  { id: "avwapAnchor", label: "Ancrage VWAP", hint: "Sélectionnez la bougie de départ", Icon: AnchorIcon },
+];
+
+const VARIANTS: ToolDef[] = [
+  { id: "ray", label: "Rayon", hint: "Placez l’origine puis la direction", Icon: RayIcon },
+  { id: "extended", label: "Droite étendue", hint: "Placez deux points", Icon: ExtendedIcon },
+  { id: "horizontalRay", label: "Rayon horizontal", hint: "Placez l’origine puis la direction", Icon: HorizontalRayIcon },
+  { id: "verticalLine", label: "Ligne verticale", hint: "Choisissez un instant", Icon: VerticalLineIcon },
+  { id: "priceLine", label: "Ligne de prix", hint: "Choisissez un niveau à annoter", Icon: PriceLineIcon },
+  { id: "parallelChannel", label: "Canal parallèle", hint: "Tracez l’axe puis fixez la largeur", Icon: ParallelChannelIcon },
+  { id: "priceChannel", label: "Canal de prix", hint: "Tracez l’axe puis fixez la largeur", Icon: PriceChannelIcon },
+  { id: "fibTrend", label: "Fibonacci selon tendance", hint: "Reliez deux extrêmes", Icon: FibTrendIcon },
 ];
 
 /** Panneau de réglages Fibonacci (niveaux à cocher, zones, ajout libre, reset). */
@@ -310,7 +303,7 @@ function FibSettingsPanel({ onClose }: { onClose: () => void }) {
       <div
         role="dialog"
         aria-label="Réglages Fibonacci"
-        className="axiom-fib-settings fixed bottom-3 left-12 z-50 max-h-[80vh] w-60 overflow-y-auto rounded-md border border-border bg-surface p-3 shadow-2xl"
+        className="axiom-fib-settings fixed bottom-3 left-[60px] z-50 max-h-[80vh] w-60 overflow-y-auto rounded-md border border-border bg-surface p-3 shadow-2xl"
       >
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
@@ -400,127 +393,174 @@ export function DrawingToolbar({ mobileOpen = false, onClose }: { mobileOpen?: b
   const tool = useStore(drawingStore, (s) => s.tool);
   // Le VPFR n'a pas de sens sur une série synthétique (volume composé = 0).
   const exchange = useStore(marketStore, (s) => s.exchange);
-  // Infobulle survolée : libellé + position verticale (px viewport).
-  const [hover, setHover] = useState<{ label: string; y: number } | null>(null);
+  const variants = useRef<HTMLDialogElement>(null);
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const [hover, setHover] = useState<{ label: string; hint?: string; y: number } | null>(null);
   const [fibPanelOpen, setFibPanelOpen] = useState(false);
+  const variant = VARIANTS.find(({ id }) => id === tool);
+  const VariantIcon = variant?.Icon;
 
-  // Suppr/Backspace supprime le dessin sélectionné (clic gauche). Ignoré pendant la
-  // saisie dans un champ (watchlist, recherche, réglages Fibo…) pour ne pas avaler
-  // la frappe. Écouteur global monté une fois (la barre d'outils est toujours montée).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Delete" && e.key !== "Backspace") return;
       const el = document.activeElement;
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ||
+          (el instanceof HTMLElement && el.isContentEditable)) return;
       if (deleteSelectedDrawing()) e.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const showTip = (label: string) => (e: { currentTarget: HTMLElement }) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    setHover({ label, y: r.top + r.height / 2 });
-  };
   const hideTip = () => setHover(null);
+  const tip = (label: string, hint?: string) => {
+    const show = (e: { currentTarget: HTMLElement }) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      setHover({ label, hint, y: r.top + r.height / 2 });
+    };
+    return { onMouseEnter: show, onFocus: show, onMouseLeave: hideTip, onBlur: hideTip };
+  };
+
+  function toolButton({ id, label, Icon, hint }: ToolDef, compact: boolean) {
+    const disabled = id === "volumeRange" && exchange === "synthetic";
+    const help = disabled ? "Indisponible sur une série synthétique"
+      : mobile && id === "measure" ? "Glissez avec la souris" : hint;
+    return (
+      <button
+        key={id}
+        type="button"
+        className="drawing-action"
+        data-tool={id}
+        disabled={disabled}
+        aria-label={disabled ? `${label} — ${help}` : label}
+        aria-description={help}
+        aria-pressed={tool === id}
+        {...(compact ? tip(label, help) : {})}
+        onClick={() => {
+          variants.current?.close();
+          hideTip();
+          selectTool(id);
+          if (mobile) onClose?.();
+        }}
+      >
+        <Icon />
+        {!compact && <span>{label}<small>{help}</small></span>}
+      </button>
+    );
+  }
 
   return (
     <>
       <nav
         id="outils-dessin"
-        className={mobile
-          ? `axiom-mobile-drawings ${mobileOpen ? "flex" : "hidden"} flex-col gap-1 overflow-y-auto border border-border bg-surface p-2`
-          : "flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-surface py-2"}
+        className={mobile ? `axiom-mobile-drawings drawing-list ${mobileOpen ? "" : "hidden"}` : "drawing-rail"}
         aria-label="Outils de dessin"
+        onScroll={hideTip}
       >
-        {mobile && <div className="flex items-center justify-between px-2">
-          <strong className="text-sm">Dessins</strong>
-          <button type="button" aria-label="Fermer les dessins" onClick={onClose}>✕</button>
-        </div>}
-        {TOOLS.map(({ id, label, Icon }) => {
-          const active = tool === id;
-          const disabled = id === "volumeRange" && exchange === "synthetic";
-          const tip = disabled ? `${label} — indisponible sur une série synthétique` : label;
-          return (
-            <button
-              key={id}
-              type="button"
-              disabled={disabled}
-              onClick={() => { selectTool(id); if (mobile) { hideTip(); onClose?.(); } }}
-              onMouseEnter={showTip(tip)}
-              onMouseLeave={hideTip}
-              onFocus={showTip(tip)}
-              onBlur={hideTip}
-              aria-pressed={active}
-              aria-label={tip}
-              className={`flex ${mobile ? "min-h-11 gap-3 px-3 text-left text-xs" : "h-8 w-8 justify-center"} items-center rounded transition ${
-                disabled
-                  ? "cursor-not-allowed text-text-dim opacity-40"
-                  : active
-                    ? "bg-accent text-accent-ink"
-                    : "text-text-dim hover:bg-bg hover:text-text"
-              }`}
-            >
-              <Icon />
-              {mobile && <span>{label.split(" — ")[0]}</span>}
-            </button>
-          );
-        })}
+        {mobile && (
+          <div className="sticky top-0 flex items-center justify-between bg-surface px-2">
+            <strong className="text-sm">Dessins</strong>
+            <button type="button" className="w-11" aria-label="Fermer les dessins" onClick={onClose}>✕</button>
+          </div>
+        )}
+        {TOOLS.map((item) => toolButton(item, !mobile))}
+        {mobile ? VARIANTS.map((item) => toolButton(item, false)) : (
+          <button
+            type="button"
+            className="drawing-action"
+            aria-label={variant ? `Autres outils de dessin · ${variant.label}` : "Autres outils de dessin"}
+            aria-pressed={!!variant}
+            aria-haspopup="dialog"
+            {...tip(variant?.label ?? "Autres outils de dessin", variant?.hint ?? "Lignes, canaux et Fibonacci selon tendance")}
+            onClick={() => { hideTip(); variants.current?.showModal(); }}
+          >
+            {VariantIcon ? <VariantIcon /> : <TerminalIcon name="more" size={20} />}
+          </button>
+        )}
 
-        {/* Séparateur. */}
-        <div className="my-1 h-px w-6 bg-border" />
-
-        {/* Réglages Fibonacci. */}
         <button
           type="button"
-          onClick={() => setFibPanelOpen((o) => !o)}
-          onMouseEnter={showTip("Réglages Fibonacci")}
-          onMouseLeave={hideTip}
-          onFocus={showTip("Réglages Fibonacci")}
-          onBlur={hideTip}
+          className="drawing-action drawing-settings"
           aria-pressed={fibPanelOpen}
           aria-label="Réglages Fibonacci"
-          className={`flex h-8 w-8 items-center justify-center rounded transition ${
-            fibPanelOpen
-              ? "bg-accent text-accent-ink"
-              : "text-text-dim hover:bg-bg hover:text-text"
-          }`}
+          aria-haspopup="dialog"
+          {...tip("Réglages Fibonacci")}
+          onClick={() => { hideTip(); setFibPanelOpen((o) => !o); }}
         >
-          <SlidersIcon />
+          <TerminalIcon name="settings" size={20} />
           {mobile && <span>Réglages Fibonacci</span>}
         </button>
 
-        {mobile && <button type="button" onClick={() => { deleteSelectedDrawing(); onClose?.(); }}
-          className="flex min-h-11 items-center gap-3 rounded px-3 text-left text-xs text-text-dim">
-          <TrashIcon /><span>Supprimer le dessin sélectionné</span>
-        </button>}
+        {mobile && (
+          <button type="button" onClick={() => { deleteSelectedDrawing(); onClose?.(); }}
+            className="drawing-action">
+            <TrashIcon /><span>Supprimer le dessin sélectionné</span>
+          </button>
+        )}
 
-        {/* Effacer tout. */}
         <button
           type="button"
-          onClick={clearAllOverlays}
-          onMouseEnter={showTip("Effacer tout")}
-          onMouseLeave={hideTip}
-          onFocus={showTip("Effacer tout")}
-          onBlur={hideTip}
+          className="drawing-action drawing-clear"
           aria-label="Effacer tout"
-          className="flex h-8 w-8 items-center justify-center rounded text-text-dim transition hover:bg-bg hover:text-down"
+          aria-haspopup="dialog"
+          {...tip("Effacer tout", "Tous les dessins du graphique actif")}
+          onClick={() => { hideTip(); confirmation.current?.showModal(); }}
         >
           <TrashIcon />
           {mobile && <span>Effacer tous les dessins</span>}
         </button>
       </nav>
 
-      {/* Infobulle thémée (fixed → jamais rognée par le scroll de la barre). */}
       {hover && !mobile && (
-        <div
-          role="tooltip"
-          style={{ top: hover.y }}
-          className="pointer-events-none fixed left-11 z-50 -translate-y-1/2 whitespace-nowrap rounded border border-border bg-surface px-2 py-1 text-[11px] text-text shadow-lg"
-        >
+        <div role="tooltip" style={{ top: hover.y }} className="drawing-tip">
           {hover.label}
+          {hover.hint && <small>{hover.hint}</small>}
         </div>
       )}
+
+      {!mobile && (
+        <dialog
+          ref={variants}
+          aria-label="Autres outils de dessin"
+          className="drawing-dialog drawing-list"
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
+        >
+          <div className="flex items-center justify-between px-2">
+            <strong className="text-sm">Autres outils de dessin</strong>
+            <button type="button" className="h-8 w-8" aria-label="Fermer" onClick={() => variants.current?.close()}>✕</button>
+          </div>
+          {VARIANTS.map((item) => toolButton(item, false))}
+        </dialog>
+      )}
+
+      {/* Le dialogue modal natif confine le focus, gère Échap et restitue le focus
+          à la corbeille. Les raccourcis du terminal restent suspendus pendant le choix. */}
+      <dialog
+        ref={confirmation}
+        role="alertdialog"
+        className="drawing-dialog drawing-confirm"
+        aria-labelledby="drawing-confirm-title"
+        aria-describedby="drawing-confirm-detail"
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <h2 id="drawing-confirm-title" className="text-base font-semibold">Effacer tous les dessins ?</h2>
+        <p id="drawing-confirm-detail" className="mt-2 text-sm text-text-dim">
+          Les dessins du graphique actif seront supprimés définitivement.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="border border-border" onClick={() => confirmation.current?.close()}>
+            Annuler
+          </button>
+          <button type="button" className="bg-down/10 text-down" onClick={() => {
+            confirmation.current?.close();
+            clearAllOverlays();
+            if (mobile) onClose?.();
+          }}>
+            Effacer tout
+          </button>
+        </div>
+      </dialog>
 
       {fibPanelOpen && <FibSettingsPanel onClose={() => setFibPanelOpen(false)} />}
     </>

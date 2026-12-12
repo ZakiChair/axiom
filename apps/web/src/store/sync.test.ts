@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from "vitest";
 // theme.ts pose [data-theme] sur <html> au chargement du module (touche `document`),
 // indisponible en environnement Node. On stub l'API réellement utilisée par sync.ts :
 // `THEMES` (référentiel de validation) + un `themeStore` factice. (vi.mock est hissé.)
-vi.mock("./theme", () => ({
-  THEMES: ["dark", "bloomberg", "matrix", "cute", "aurora"],
+vi.mock("./theme", async () => ({
+  ...await import("./themeCatalog"),
   themeStore: { getState: () => ({ setTheme: () => {} }), subscribe: () => () => {} },
 }));
 
@@ -65,11 +65,11 @@ describe("interpretMessage", () => {
     },
   );
 
-  it("accepte un changement de thème d'une autre fenêtre", () => {
-    expect(interpretMessage({ kind: "theme", sender: OTHER, theme: "matrix" }, ME)).toEqual({
+  it.each(["matrix", "brume", "ocean", "ambre"])("accepte le thème %s d'une autre fenêtre", (theme) => {
+    expect(interpretMessage({ kind: "theme", sender: OTHER, theme }, ME)).toEqual({
       kind: "theme",
       sender: OTHER,
-      theme: "matrix",
+      theme,
     });
   });
 

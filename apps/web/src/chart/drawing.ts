@@ -691,6 +691,8 @@ export function redrawFibOverlays(rev: number): void {
  */
 export function exportChartImage(symbol: string, tf: string): boolean {
   if (activeChart === null) return false;
+  // Les arguments de la barre d'outils décrivent le maître, même quand un autre slot a le focus.
+  const vue = registry.get(activeChart);
   const bg = lireTokenCanvas("--bg", "#000000");
   // La légende OHLCV native est coupée à l'écran (le bandeau de symbole et le readout la
   // rendent déjà, cf. applyChartTheme) — mais ces deux-là sont du DOM, et
@@ -704,7 +706,7 @@ export function exportChartImage(symbol: string, tf: string): boolean {
   const date = new Date().toISOString().slice(0, 10); // AAAA-MM-JJ
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${symbol}-${tf}-${date}.png`;
+  a.download = `${vue?.symbol ?? symbol}-${vue?.timeframe ?? tf}-${date}.png`;
   document.body.appendChild(a);
   a.click();
   a.remove();

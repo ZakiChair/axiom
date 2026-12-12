@@ -321,7 +321,11 @@ export function MenuDeroulant({
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
     const menu = menuRef.current;
     if (!menu) return;
+    if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
     const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])'));
+    // Certains panneaux contiennent des contrôles natifs. Les flèches doivent y
+    // déplacer le focus, pas changer le marché derrière le menu.
+    if (items.length === 0) items.push(...menu.querySelectorAll<HTMLElement>("button:enabled, select:enabled"));
     if (items.length === 0) return;
     e.preventDefault();
     const courant = items.findIndex((el) => el === document.activeElement);

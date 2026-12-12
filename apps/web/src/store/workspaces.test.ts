@@ -21,7 +21,7 @@ vi.mock("../chart/Chart", async () => {
 
 vi.mock("../store/theme", async () => {
   const { createStore } = await import("zustand/vanilla");
-  const THEMES = ["dark", "bloomberg", "matrix", "cute", "aurora"] as const;
+  const { THEMES } = await import("./themeCatalog");
   const themeStore = createStore<{ theme: string; setTheme: (t: string) => void }>((set) => ({
     theme: "dark",
     setTheme: (theme) => set({ theme }),
@@ -108,6 +108,16 @@ beforeEach(() => {
 });
 
 describe("workspacesStore — enregistrer / appliquer", () => {
+  it("restaure l’état masqué d’un calque sans supprimer sa configuration", () => {
+    const indicateur = { defId: "ema", instanceId: "courte", couleurIdx: 3, params: { length: 22 }, masque: true };
+    indicatorsStore.getState().setAll([indicateur]);
+    workspacesStore.getState().saveAs("calques");
+    const id = parNom("calques")?.id ?? "";
+    workspacesStore.getState().apply(DEFAULT_WORKSPACE_ID);
+    workspacesStore.getState().apply(id);
+    expect(indicatorsStore.getState().indicators).toEqual([indicateur]);
+  });
+
   it("restaure l’identité HL enregistrée en une mutation sans la réinterpréter spot", () => {
     workspacesStore.setState({
       workspaces: [

@@ -18,6 +18,28 @@ beforeEach(() => {
   indicatorsStore.setState({ indicators: [] });
 });
 
+describe("calques du graphique", () => {
+  it("masque une seule EMA et préserve son identité, sa couleur et ses réglages après édition et rechargement", () => {
+    const store = indicatorsStore.getState();
+    store.setAll([{ defId: "ema", params: { length: 20 } }, { defId: "ema", params: { length: 50 } }]);
+    const [premiere, seconde] = indicatorsStore.getState().indicators;
+    if (!premiere || !seconde) throw new Error("Deux instances attendues");
+    store.basculerVisibilite(premiere.instanceId);
+    store.updateParams(premiere.instanceId, { length: 35 });
+    const sauvegarde = JSON.stringify(indicatorsStore.getState().indicators);
+    store.setAll(migratePersistedIndicators(JSON.parse(sauvegarde)));
+    const editee = { ...premiere, params: { length: 35 } };
+    expect(indicatorsStore.getState().indicators).toEqual([{ ...editee, masque: true }, seconde]);
+    store.basculerVisibilite(premiere.instanceId);
+    expect(indicatorsStore.getState().indicators).toEqual([editee, seconde]);
+  });
+
+  it("ignore un état de visibilité invalide et accepte les anciennes sauvegardes", () => {
+    const liste = migratePersistedIndicators([{ defId: "ema", masque: "false" }, { defId: "rsi" }]);
+    expect(liste.some((i) => i.masque)).toBe(false);
+  });
+});
+
 describe("shortHash / computeKey", () => {
   it("est déterministe et indépendant de l'ordre des clés", () => {
     // Mêmes paires clé=valeur, ordre d'insertion différent → même hash.

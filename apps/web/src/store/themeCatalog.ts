@@ -9,7 +9,18 @@ export const THEME_LABEL = {
   brume: "Brume",
   ocean: "Océan",
   ambre: "Ambre",
+  mocha: "Mocha",
+  latte: "Latte",
+  espresso: "Espresso",
+  sauge: "Sauge",
+  sable: "Sable",
+  contraste: "Contraste",
 } as const;
 
 export type ThemeId = keyof typeof THEME_LABEL;
 export const THEMES = Object.freeze(Object.keys(THEME_LABEL) as ThemeId[]);
+
+/** Conserver le contraste même si le fond CSS n'est pas encore disponible. */
+export function themeClair(theme: string): boolean {
+  return theme === "cute" || theme === "brume" || theme === "latte" || theme === "sable";
+}

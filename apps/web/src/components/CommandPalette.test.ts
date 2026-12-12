@@ -100,6 +100,15 @@ describe("devraitAvoirNavProeminent — navigation proéminente en tête", () =>
 describe("construireItemsRecherche — la navigation n'est jamais supprimée", () => {
   const reel = construireRegistre();
 
+  it("les espaces répétés ne transforment pas un nom de thème en symbole", () => {
+    for (const q of ["THEME  MOCHA", " Thème  Mocha  ", "theme\t\u00a0mocha"]) {
+      const items = construireItemsRecherche(q, reel);
+      expect(items[0]?.cmd.id, q).toBe("theme:mocha");
+      expect(items.at(-1)?.cmd.id, q).toBe("nav");
+    }
+    expect(construireItemsRecherche("SOL  4H", reel)[0]?.cmd.id).toBe("nav");
+  });
+
   it("« ETH » : nav rétrogradée en fin de liste, jamais absente", () => {
     // Prérequis du cas : ETH matche bien des commandes (sinon la nav serait proéminente).
     expect(rechercher(reel, "ETH").length).toBeGreaterThan(0);

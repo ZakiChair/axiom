@@ -39,6 +39,7 @@ import { macroOverlayStore } from "./macro-overlays";
 import { uiSectionsStore } from "./ui-sections";
 import { priceScaleStore } from "../chart/Chart";
 import { themeStore } from "../store/theme";
+import { THEMES } from "./themeCatalog";
 import { windowManagerStore } from "./windowManager";
 import {
   workspacesStore,
@@ -250,6 +251,21 @@ describe("workspacesStore — renommer / supprimer", () => {
 });
 
 describe("workspacesStore — validation au chargement", () => {
+  it("conserve chaque thème après sauvegarde, rechargement et application de son espace", async () => {
+    for (const theme of THEMES) {
+      themeStore.getState().setTheme(theme);
+      workspacesStore.getState().saveAs(theme);
+    }
+    vi.resetModules();
+    const { workspacesStore: restaure } = await import("./workspaces");
+    const espaces = restaure.getState().workspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID);
+    expect(espaces.map((w) => w.content.theme)).toEqual(THEMES);
+    for (const espace of espaces) {
+      restaure.getState().apply(espace.id);
+      expect(themeStore.getState().theme).toBe(espace.name);
+    }
+  });
+
   it("normalise un contenu persisté corrompu vers des défauts sûrs", async () => {
     installMockLocalStorage();
     localStorage.setItem(

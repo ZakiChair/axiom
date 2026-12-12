@@ -286,21 +286,24 @@ function luminance(hex: string): number {
 }
 
 describe("lisibilité des nouvelles palettes", () => {
-  it.each(["brume", "ocean", "ambre"])("%s garde les textes, courbes et actions lisibles", (id) => {
+  const palettes = THEMES.filter(id => !["dark", "bloomberg", "matrix", "cute", "aurora"].includes(id));
+  it.each(palettes)("%s garde les textes, courbes et actions lisibles", (id) => {
     const selecteur = `:root[data-theme="${id}"]`;
     const valeurs = new Map<string, number>();
-    for (const token of TOKENS_REQUIS) valeurs.set(token, luminance(extraireValeur(cssIndex, selecteur, token) ?? ""));
+    const actions = ["--ui-emerald", "--ui-emerald-hover", "--ui-cyan", "--ui-amber"];
+    const textes = ["--text", "--text-dim", "--n-500", "--n-600"];
+    for (const token of [...TOKENS_REQUIS, "--n-500", "--n-600", ...actions]) valeurs.set(token, luminance(extraireValeur(cssIndex, selecteur, token) ?? ""));
     const verifier = (a: string, b: string) => {
       const x = valeurs.get(a)!;
       const y = valeurs.get(b)!;
       expect((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05), `${a} sur ${b}`).toBeGreaterThanOrEqual(4.5);
     };
     for (const fond of ["--surface", "--bg"]) {
-      for (const premierPlan of ["--text", "--text-dim", "--up", "--down", "--accent",
+      for (const premierPlan of [...textes, ...actions, "--up", "--down", "--accent",
         "--candle-up", "--candle-down", "--serie-1", "--serie-2", "--serie-3", "--serie-4", "--serie-5", "--serie-6"]) {
         verifier(premierPlan, fond);
       }
     }
-    verifier("--accent-ink", "--accent");
+    for (const fond of ["--accent", ...actions]) verifier("--accent-ink", fond);
   });
 });

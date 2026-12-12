@@ -1354,13 +1354,19 @@ export function ChartInstance({
     let unsubscribeMacroHistory: (() => void) | null = null;
     let unsubscribeFib: (() => void) | null = null;
 
+    // Ces deux calques lisent leurs couleurs au dessin. Les repeindre aussi marché fermé.
+    const repeindreVolumes = () => {
+      orderflow?.onViewport();
+      volumeProfile?.onViewport();
+    };
+    const unsubscribeThemeVolumes = themeStore.subscribe(repeindreVolumes);
+
     // La courbe recadre l'axe Y sur les clôtures. À largeur constante KLineChart
     // n'émet pas OnVisibleRangeChange : réaligner aussi les calques canvas du slot.
     const unsubscribeChartStyle = chartStyleStore.subscribe(({ mode }) => {
       chart.setStyles({ candle: { type: typePrix(mode) } });
       cacherEncart();
-      orderflow?.onViewport();
-      volumeProfile?.onViewport();
+      repeindreVolumes();
       liqHeat?.onViewport();
       depthHeat?.onViewport();
       distLignes?.onViewport();
@@ -1824,6 +1830,7 @@ export function ChartInstance({
       unsubscribeRefSymbol();
       unsubscribePriceScale();
       unsubscribeChartStyle();
+      unsubscribeThemeVolumes();
       unsubscribeFocusOf();
       unsubscribeOrderflow();
       unsubscribeCompare?.();

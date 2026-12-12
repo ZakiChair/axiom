@@ -745,6 +745,492 @@
   color-scheme: dark;
 }
 
+/* Mocha · nuit mauve, rose et vert pistache. */
+[data-axiom-swatch="mocha"],
+:root[data-theme="mocha"] {
+  --bg: #1e1e2e;
+  --surface: #252538;
+  --border: #45465d;
+  --text: #cdd6f4;
+  --text-dim: #bac2de;
+  --up: #6bd8b4;
+  --down: #f88199;
+  --candle-up: #6bd8b4;
+  --candle-down: #f88199;
+  --accent: #cba6f7;
+  --grid: #343449;
+  --crosshair: #969cb8;
+
+  --n-100: #f5f5fc;
+  --n-200: #e0e3f8;
+  --n-300: #cdd6f4;
+  --n-400: #bac2de;
+  --n-500: #adb5d0;
+  --n-600: #9da3c1;
+  --n-700: #51516c;
+  --n-800: #38394f;
+  --n-900: #29293d;
+  --n-950: #181825;
+
+  --ui-emerald: #cba6f7;
+  --ui-emerald-hover: #e4c5ff;
+  --ui-cyan: #89dceb;
+  --ui-amber: #f9d78d;
+  --accent-ink: #21142f;
+  --ring: #dbbaff;
+
+  --serie-1: #ffffc0;
+  --serie-2: #7396f8;
+  --serie-3: #ab73f8;
+  --serie-4: #fff1ff;
+  --serie-5: #a48f2d;
+  --serie-6: #dc50ff;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 30 30 46;
+  --surface-rgb: 37 37 56;
+  --border-rgb: 69 70 93;
+  --text-rgb: 205 214 244;
+  --text-dim-rgb: 186 194 222;
+  --up-rgb: 107 216 180;
+  --down-rgb: 248 129 153;
+  --accent-rgb: 203 166 247;
+  --grid-rgb: 52 52 73;
+  --crosshair-rgb: 150 156 184;
+  --accent-ink-rgb: 33 20 47;
+  --serie-1-rgb: 255 255 192;
+  --serie-2-rgb: 115 150 248;
+  --serie-3-rgb: 171 115 248;
+  --serie-4-rgb: 255 241 255;
+  --serie-5-rgb: 164 143 45;
+  --serie-6-rgb: 220 80 255;
+  --n-100-rgb: 245 245 252;
+  --n-200-rgb: 224 227 248;
+  --n-300-rgb: 205 214 244;
+  --n-400-rgb: 186 194 222;
+  --n-500-rgb: 173 181 208;
+  --n-600-rgb: 157 163 193;
+  --n-700-rgb: 81 81 108;
+  --n-800-rgb: 56 57 79;
+  --n-900-rgb: 41 41 61;
+  --n-950-rgb: 24 24 37;
+  --ui-emerald-rgb: 203 166 247;
+  --ui-emerald-hover-rgb: 228 197 255;
+  --ui-cyan-rgb: 137 220 235;
+  --ui-amber-rgb: 249 215 141;
+  color-scheme: dark;
+}
+
+/* Latte · porcelaine, iris et framboise. */
+[data-axiom-swatch="latte"],
+:root[data-theme="latte"] {
+  --bg: #f7f6fc;
+  --surface: #ededf6;
+  --border: #ccd0df;
+  --text: #373750;
+  --text-dim: #555875;
+  --up: #146748;
+  --down: #ad1548;
+  --candle-up: #146748;
+  --candle-down: #ad1548;
+  --accent: #7130bd;
+  --grid: #dbdce9;
+  --crosshair: #666b87;
+
+  --n-100: #272739;
+  --n-200: #373750;
+  --n-300: #414460;
+  --n-400: #515470;
+  --n-500: #595d77;
+  --n-600: #616681;
+  --n-700: #bdc0d7;
+  --n-800: #dcdeec;
+  --n-900: #e6e6f2;
+  --n-950: #f9f9fe;
+
+  --ui-emerald: #7130bd;
+  --ui-emerald-hover: #56229a;
+  --ui-cyan: #115d89;
+  --ui-amber: #855000;
+  --accent-ink: #fffaff;
+  --ring: #6727b9;
+
+  --serie-1: #3450ce;
+  --serie-2: #501f03;
+  --serie-3: #8f1fc0;
+  --serie-4: #182657;
+  --serie-5: #3b3b96;
+  --serie-6: #1f1126;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 247 246 252;
+  --surface-rgb: 237 237 246;
+  --border-rgb: 204 208 223;
+  --text-rgb: 55 55 80;
+  --text-dim-rgb: 85 88 117;
+  --up-rgb: 20 103 72;
+  --down-rgb: 173 21 72;
+  --accent-rgb: 113 48 189;
+  --grid-rgb: 219 220 233;
+  --crosshair-rgb: 102 107 135;
+  --accent-ink-rgb: 255 250 255;
+  --serie-1-rgb: 52 80 206;
+  --serie-2-rgb: 80 31 3;
+  --serie-3-rgb: 143 31 192;
+  --serie-4-rgb: 24 38 87;
+  --serie-5-rgb: 59 59 150;
+  --serie-6-rgb: 31 17 38;
+  --n-100-rgb: 39 39 57;
+  --n-200-rgb: 55 55 80;
+  --n-300-rgb: 65 68 96;
+  --n-400-rgb: 81 84 112;
+  --n-500-rgb: 89 93 119;
+  --n-600-rgb: 97 102 129;
+  --n-700-rgb: 189 192 215;
+  --n-800-rgb: 220 222 236;
+  --n-900-rgb: 230 230 242;
+  --n-950-rgb: 249 249 254;
+  --ui-emerald-rgb: 113 48 189;
+  --ui-emerald-hover-rgb: 86 34 154;
+  --ui-cyan-rgb: 17 93 137;
+  --ui-amber-rgb: 133 80 0;
+  color-scheme: light;
+}
+
+/* Espresso · cacao, crème et caramel. */
+[data-axiom-swatch="espresso"],
+:root[data-theme="espresso"] {
+  --bg: #1c1311;
+  --surface: #291c18;
+  --border: #52372d;
+  --text: #ffe9d4;
+  --text-dim: #d2b4a1;
+  --up: #68dab5;
+  --down: #ff8d80;
+  --candle-up: #68dab5;
+  --candle-down: #ff8d80;
+  --accent: #edbc83;
+  --grid: #3c2923;
+  --crosshair: #c4a188;
+
+  --n-100: #fff5e9;
+  --n-200: #ffe9d4;
+  --n-300: #ecd2bc;
+  --n-400: #d2b4a1;
+  --n-500: #c5a38f;
+  --n-600: #ae8c76;
+  --n-700: #634638;
+  --n-800: #452d25;
+  --n-900: #32231d;
+  --n-950: #17100e;
+
+  --ui-emerald: #edbc83;
+  --ui-emerald-hover: #ffcf9c;
+  --ui-cyan: #8ad8e9;
+  --ui-amber: #fdda76;
+  --accent-ink: #311603;
+  --ring: #f6bd87;
+
+  --serie-1: #ffea42;
+  --serie-2: #81a4ff;
+  --serie-3: #c788ff;
+  --serie-4: #fff8f1;
+  --serie-5: #9d81ce;
+  --serie-6: #f865f8;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 28 19 17;
+  --surface-rgb: 41 28 24;
+  --border-rgb: 82 55 45;
+  --text-rgb: 255 233 212;
+  --text-dim-rgb: 210 180 161;
+  --up-rgb: 104 218 181;
+  --down-rgb: 255 141 128;
+  --accent-rgb: 237 188 131;
+  --grid-rgb: 60 41 35;
+  --crosshair-rgb: 196 161 136;
+  --accent-ink-rgb: 49 22 3;
+  --serie-1-rgb: 255 234 66;
+  --serie-2-rgb: 129 164 255;
+  --serie-3-rgb: 199 136 255;
+  --serie-4-rgb: 255 248 241;
+  --serie-5-rgb: 157 129 206;
+  --serie-6-rgb: 248 101 248;
+  --n-100-rgb: 255 245 233;
+  --n-200-rgb: 255 233 212;
+  --n-300-rgb: 236 210 188;
+  --n-400-rgb: 210 180 161;
+  --n-500-rgb: 197 163 143;
+  --n-600-rgb: 174 140 118;
+  --n-700-rgb: 99 70 56;
+  --n-800-rgb: 69 45 37;
+  --n-900-rgb: 50 35 29;
+  --n-950-rgb: 23 16 14;
+  --ui-emerald-rgb: 237 188 131;
+  --ui-emerald-hover-rgb: 255 207 156;
+  --ui-cyan-rgb: 138 216 233;
+  --ui-amber-rgb: 253 218 118;
+  color-scheme: dark;
+}
+
+/* Sauge · pin, mousse et cédrat. */
+[data-axiom-swatch="sauge"],
+:root[data-theme="sauge"] {
+  --bg: #101d19;
+  --surface: #172823;
+  --border: #354d43;
+  --text: #e3f2e6;
+  --text-dim: #afcaba;
+  --up: #61ddb0;
+  --down: #f59095;
+  --candle-up: #61ddb0;
+  --candle-down: #f59095;
+  --accent: #c2e697;
+  --grid: #253b32;
+  --crosshair: #abc6b6;
+
+  --n-100: #f2faef;
+  --n-200: #e2f2e6;
+  --n-300: #caddcf;
+  --n-400: #b7d0c2;
+  --n-500: #aac4b2;
+  --n-600: #94b19e;
+  --n-700: #41624f;
+  --n-800: #294638;
+  --n-900: #1d3329;
+  --n-950: #0e1914;
+
+  --ui-emerald: #c2e697;
+  --ui-emerald-hover: #dcf5b8;
+  --ui-cyan: #89e0e9;
+  --ui-amber: #f2ce7c;
+  --accent-ink: #1a2b11;
+  --ring: #ddf89e;
+
+  --serie-1: #ffe311;
+  --serie-2: #819df8;
+  --serie-3: #c773ff;
+  --serie-4: #f8ffea;
+  --serie-5: #6c96b9;
+  --serie-6: #ff5eff;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 16 29 25;
+  --surface-rgb: 23 40 35;
+  --border-rgb: 53 77 67;
+  --text-rgb: 227 242 230;
+  --text-dim-rgb: 175 202 186;
+  --up-rgb: 97 221 176;
+  --down-rgb: 245 144 149;
+  --accent-rgb: 194 230 151;
+  --grid-rgb: 37 59 50;
+  --crosshair-rgb: 171 198 182;
+  --accent-ink-rgb: 26 43 17;
+  --serie-1-rgb: 255 227 17;
+  --serie-2-rgb: 129 157 248;
+  --serie-3-rgb: 199 115 255;
+  --serie-4-rgb: 248 255 234;
+  --serie-5-rgb: 108 150 185;
+  --serie-6-rgb: 255 94 255;
+  --n-100-rgb: 242 250 239;
+  --n-200-rgb: 226 242 230;
+  --n-300-rgb: 202 221 207;
+  --n-400-rgb: 183 208 194;
+  --n-500-rgb: 170 196 178;
+  --n-600-rgb: 148 177 158;
+  --n-700-rgb: 65 98 79;
+  --n-800-rgb: 41 70 56;
+  --n-900-rgb: 29 51 41;
+  --n-950-rgb: 14 25 20;
+  --ui-emerald-rgb: 194 230 151;
+  --ui-emerald-hover-rgb: 220 245 184;
+  --ui-cyan-rgb: 137 224 233;
+  --ui-amber-rgb: 242 206 124;
+  color-scheme: dark;
+}
+
+/* Sable · papier naturel et terre cuite. */
+[data-axiom-swatch="sable"],
+:root[data-theme="sable"] {
+  --bg: #fcf8ee;
+  --surface: #f5efe1;
+  --border: #dacdbb;
+  --text: #382a23;
+  --text-dim: #655344;
+  --up: #0f674f;
+  --down: #b3233c;
+  --candle-up: #0f674f;
+  --candle-down: #b3233c;
+  --accent: #9d4216;
+  --grid: #ece2d2;
+  --crosshair: #785f49;
+
+  --n-100: #291e19;
+  --n-200: #382a23;
+  --n-300: #523c2f;
+  --n-400: #64503f;
+  --n-500: #705a48;
+  --n-600: #796550;
+  --n-700: #d4c3a9;
+  --n-800: #ece1ce;
+  --n-900: #f3eadb;
+  --n-950: #fdf9f0;
+
+  --ui-emerald: #9d4216;
+  --ui-emerald-hover: #7f3114;
+  --ui-cyan: #185c8b;
+  --ui-amber: #824405;
+  --accent-ink: #fffaf2;
+  --ring: #a8390d;
+
+  --serie-1: #1857c7;
+  --serie-2: #571f03;
+  --serie-3: #733bb2;
+  --serie-4: #111f49;
+  --serie-5: #3b1f6c;
+  --serie-6: #261f18;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 252 248 238;
+  --surface-rgb: 245 239 225;
+  --border-rgb: 218 205 187;
+  --text-rgb: 56 42 35;
+  --text-dim-rgb: 101 83 68;
+  --up-rgb: 15 103 79;
+  --down-rgb: 179 35 60;
+  --accent-rgb: 157 66 22;
+  --grid-rgb: 236 226 210;
+  --crosshair-rgb: 120 95 73;
+  --accent-ink-rgb: 255 250 242;
+  --serie-1-rgb: 24 87 199;
+  --serie-2-rgb: 87 31 3;
+  --serie-3-rgb: 115 59 178;
+  --serie-4-rgb: 17 31 73;
+  --serie-5-rgb: 59 31 108;
+  --serie-6-rgb: 38 31 24;
+  --n-100-rgb: 41 30 25;
+  --n-200-rgb: 56 42 35;
+  --n-300-rgb: 82 60 47;
+  --n-400-rgb: 100 80 63;
+  --n-500-rgb: 112 90 72;
+  --n-600-rgb: 121 101 80;
+  --n-700-rgb: 212 195 169;
+  --n-800-rgb: 236 225 206;
+  --n-900-rgb: 243 234 219;
+  --n-950-rgb: 253 249 240;
+  --ui-emerald-rgb: 157 66 22;
+  --ui-emerald-hover-rgb: 127 49 20;
+  --ui-cyan-rgb: 24 92 139;
+  --ui-amber-rgb: 130 68 5;
+  color-scheme: light;
+}
+
+/* Contraste · noir profond, hausse bleue et baisse orange. */
+[data-axiom-swatch="contraste"],
+:root[data-theme="contraste"] {
+  --bg: #05070b;
+  --surface: #0b1018;
+  --border: #526275;
+  --text: #f8fbff;
+  --text-dim: #c6d3e5;
+  --up: #45c4ff;
+  --down: #ff943d;
+  --candle-up: #45c4ff;
+  --candle-down: #ff943d;
+  --accent: #ffed85;
+  --grid: #222f3e;
+  --crosshair: #e0e7f2;
+
+  --n-100: #ffffff;
+  --n-200: #f5faff;
+  --n-300: #eaf1fa;
+  --n-400: #d5e0ed;
+  --n-500: #c1ccdf;
+  --n-600: #abbcd0;
+  --n-700: #415672;
+  --n-800: #273448;
+  --n-900: #131d2c;
+  --n-950: #020306;
+
+  --ui-emerald: #ffed85;
+  --ui-emerald-hover: #fff8ba;
+  --ui-cyan: #89eaff;
+  --ui-amber: #ffda57;
+  --accent-ink: #141208;
+  --ring: #fff09b;
+
+  --serie-1: #b2f881;
+  --serie-2: #b27aff;
+  --serie-3: #f173e3;
+  --serie-4: #ffffff;
+  --serie-5: #967ab2;
+  --serie-6: #49ffc7;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 5 7 11;
+  --surface-rgb: 11 16 24;
+  --border-rgb: 82 98 117;
+  --text-rgb: 248 251 255;
+  --text-dim-rgb: 198 211 229;
+  --up-rgb: 69 196 255;
+  --down-rgb: 255 148 61;
+  --accent-rgb: 255 237 133;
+  --grid-rgb: 34 47 62;
+  --crosshair-rgb: 224 231 242;
+  --accent-ink-rgb: 20 18 8;
+  --serie-1-rgb: 178 248 129;
+  --serie-2-rgb: 178 122 255;
+  --serie-3-rgb: 241 115 227;
+  --serie-4-rgb: 255 255 255;
+  --serie-5-rgb: 150 122 178;
+  --serie-6-rgb: 73 255 199;
+  --n-100-rgb: 255 255 255;
+  --n-200-rgb: 245 250 255;
+  --n-300-rgb: 234 241 250;
+  --n-400-rgb: 213 224 237;
+  --n-500-rgb: 193 204 223;
+  --n-600-rgb: 171 188 208;
+  --n-700-rgb: 65 86 114;
+  --n-800-rgb: 39 52 72;
+  --n-900-rgb: 19 29 44;
+  --n-950-rgb: 2 3 6;
+  --ui-emerald-rgb: 255 237 133;
+  --ui-emerald-hover-rgb: 255 248 186;
+  --ui-cyan-rgb: 137 234 255;
+  --ui-amber-rgb: 255 218 87;
+  color-scheme: dark;
+}
+
 /* Le terminal occupe tout le viewport ; fond + texte pilotés par le thème. */
 html,
 body,
@@ -1035,46 +1521,4 @@ body::before {
 @media (max-height: 500px) {
   .axiom-mobile .axiom-session-strip,
   .axiom-mobile .axiom-ticker-mobile { display: none; }
-}
-
-/* Aperçus locaux du menu d'affichage et des réglages, y compris dans une feuille mobile. */
-.axiom-settings-shell div:has(> .axiom-themes) { flex-wrap: wrap; gap: 10px; }
-.axiom-themes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(131px, 100%), 1fr));
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  font-family: Inter, system-ui, sans-serif;
-}
-.axiom-themes[role="group"] > button {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: 44px;
-  gap: 6px;
-  padding: 6px;
-  text-align: left;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 520;
-  line-height: 1.2;
-  background: var(--bg);
-  color: var(--text);
-}
-.axiom-themes > button > svg { flex: none; }
-.axiom-themes > button > svg[data-axiom-swatch] {
-  border-radius: 5px;
-  outline: 1px solid var(--border);
-  outline-offset: -1px;
-  width: 32px;
-  height: auto;
-}
-.axiom-themes > button > svg:last-child:not(:first-child) { margin-left: auto; }
-.axiom-themes > button:hover { border-color: var(--text-dim); }
-.axiom-themes[role="group"] > button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
 }

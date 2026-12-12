@@ -24,6 +24,8 @@ import { voirSignalAxis, vueAxis, vueCourbe } from "./lib/vueCourbe";
 import { MarketHeader } from "./components/MarketHeader";
 
 import { HealthPanel } from "./components/HealthPanel";
+import { themeStore } from "./store/theme";
+import { THEME_LABEL } from "./store/themeCatalog";
 import { settingsUiStore } from "./store/settings-ui";
 import { ecoCommands } from "./store/eco";
 import { commandes as newsCommands } from "./store/news";
@@ -280,6 +282,7 @@ export function App() {
   // Chargé à la première ouverture, puis conservé pour préserver les brouillons.
   useEffect(() => { if (reglagesOuverts) setReglagesCharges(true); }, [reglagesOuverts]);
   useEffect(() => { if (paletteOuverte) setPaletteChargee(true); }, [paletteOuverte]);
+  const apercuTheme = useStore(themeStore, (s) => s.preview);
   const plein = useStore(fullscreenStore, (s) => s.plein);
   const chartAreaRef = useRef<HTMLDivElement>(null);
   const panneauxMasques = plein || (mobile ? !panneauxOuverts : (sidebarOverride ?? compact));
@@ -453,7 +456,11 @@ export function App() {
         {vueCourbe ? <div className="terminal-preview">
           {vueAxis
             ? <button type="button" title="AXIS sur repli · essai" onClick={() => voirSignalAxis()}>AXIS · Dernier signal</button>
-            : "Graphique temporaire"}
+            : apercuTheme
+              ? <button className="theme-save" type="button" onClick={() => themeStore.getState().setTheme(apercuTheme)}>
+                  Conserver {THEME_LABEL[apercuTheme]}
+                </button>
+              : "Graphique temporaire"}
           <a href={location.pathname}>Retrouver ma session</a>
         </div> : <TickerBand />}
       </footer>}

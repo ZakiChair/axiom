@@ -125,7 +125,13 @@
   color: var(--accent); background-color: var(--selection);
 }
 .terminal-tools button:disabled { cursor: not-allowed; opacity: .45; }
-.terminal-more { display: grid; padding: 14px; gap: 8px; }
+.terminal-more {
+  display: grid;
+  width: min(466px, 92vw);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px;
+  gap: 8px;
+}
 .terminal-more > button { padding: 9px; text-align: left; }
 .terminal-more > div[role=group] button { flex: 1; min-height: 30px; }
 .terminal-caption { margin-top: 5px; font-size: 12px; font-weight: 570; color: var(--text-dim); }
@@ -277,9 +283,17 @@
 }
 .terminal-preview button { color: var(--text); padding: 6px 0; font-weight: 550; }
 .terminal-preview button:hover { color: var(--accent); }
+.terminal-preview button.theme-save {
+  padding: 4px 9px;
+  border-radius: 6px;
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.terminal-preview button.theme-save:hover { text-decoration: underline; }
 .terminal-preview a { color: var(--accent); font-weight: 550; padding: 7px 0; }
 .terminal-preview a:hover { text-decoration: underline; }
 .axiom-mobile .terminal-preview { margin: 0; }
+.axiom-mobile .terminal-preview .theme-save { min-height: 38px; margin-block: 3px; }
 @media (min-width: 1200px) and (max-width: 1239px), (min-width: 1295px) and (max-width: 1349px) {
   .terminal-tools .chart-actions > button:first-child span { display: inline; }
 }

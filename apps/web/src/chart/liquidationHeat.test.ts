@@ -4,6 +4,7 @@
  * long/short, intensité log-normalisée (croissante, 0→0, max→1), profil latéral par prix
  * sommé sur toutes les bougies, et les cas null (aucune bougie visible / aucune cellule).
  */
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi } from "vitest";
 
 // liquidationHeat importe ./liquidationMarkers, qui appelle registerOverlay + importe
@@ -488,14 +489,14 @@ describe("couleurRampeArrets", () => {
 });
 
 describe("rampePourTheme", () => {
-  it("graphite, aurora, océan et ambre → viridis direct (jaune = max)", () => {
-    for (const th of ["dark", "aurora", "ocean", "ambre"]) {
+  it("thèmes sombres sans rampe dédiée → viridis direct (jaune = max)", () => {
+    for (const th of ["dark", "aurora", "ocean", "ambre", "mocha", "espresso", "sauge", "contraste"]) {
       expect(couleurRampeArrets(0, rampePourTheme(th, false))).toEqual(couleurViridis(0));
       expect(couleurRampeArrets(1, rampePourTheme(th, false))).toEqual(couleurViridis(1));
     }
   });
-  it("cute, brume et tout thème à fond clair → viridis inversé", () => {
-    for (const th of ["cute", "brume"]) {
+  it("la rampe des thèmes clairs reste inversée même si le fond est indisponible", () => {
+    for (const th of ["cute", "brume", "latte", "sable"]) {
       expect(couleurRampeArrets(1, rampePourTheme(th, false))).toEqual(couleurViridis(0)); // max → violet
       expect(couleurRampeArrets(0, rampePourTheme(th, false))).toEqual(couleurViridis(1)); // min → jaune
     }
@@ -521,8 +522,27 @@ describe("teinteEstPourTheme — la teinte EST contraste avec la rampe du thème
   it("bloomberg (rampe ambre) : teinte froide, PAS l'orange", () => {
     expect(teinteEstPourTheme("bloomberg")).toEqual([96, 165, 250]);
   });
-  it("Brume fonce les estimations pour garder le contraste sur le fond blanc", () => {
-    expect(teinteEstPourTheme("brume")).toEqual([147, 81, 0]);
+  const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  const blocTheme = (theme: string) => css.split(`:root[data-theme="${theme}"]`)[1]?.split("}")[0] ?? "";
+  it.each(["brume", "latte", "sable"])("%s emploie son ambre sombre pour les estimations", (theme) => {
+    const bloc = blocTheme(theme);
+    const ambre = /--ui-amber:\s*(#[\da-f]+)/i.exec(bloc)?.[1] ?? "";
+    const fond = /--bg:\s*(#[\da-f]+)/i.exec(bloc)?.[1] ?? "";
+    expect(estFondClair(fond)).toBe(true);
+    expect(estFondClair(ambre)).toBe(false);
+    expect(teinteEstPourTheme(theme, ambre, "#123456")).toEqual(parseCssColor(ambre));
+    expect(teinteEstPourTheme(theme, "var(--absent)")).toEqual([147, 81, 0]);
+  });
+  it("Contraste réserve l'orange aux baisses et trace les estimations en blanc", () => {
+    const texte = /--text:\s*(#[\da-f]+)/i.exec(blocTheme("contraste"))?.[1] ?? "";
+    expect(estFondClair(texte)).toBe(true);
+    expect(teinteEstPourTheme("contraste", "#123456", texte)).toEqual(parseCssColor(texte));
+    expect(teinteEstPourTheme("contraste")).toEqual([255, 255, 255]);
+  });
+  it("les autres thèmes sans teinte dédiée conservent l'orange", () => {
+    for (const theme of ["cute", "mocha", "espresso", "sauge"]) {
+      expect(teinteEstPourTheme(theme, "#123456", "#abcdef")).toEqual([245, 158, 11]);
+    }
   });
   it("matrix (rampe verte) et défaut (viridis) : orange", () => {
     expect(teinteEstPourTheme("matrix")).toEqual([245, 158, 11]);

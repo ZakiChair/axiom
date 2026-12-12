@@ -20,7 +20,7 @@ import { SessionStrip } from "./components/SessionStrip";
 import { TickerBand } from "./components/TickerBand";
 import { DrawingToolbar } from "./components/DrawingToolbar";
 import { ChartGrid } from "./chart/ChartGrid";
-import { vueCourbe } from "./lib/vueCourbe";
+import { voirSignalAxis, vueAxis, vueCourbe } from "./lib/vueCourbe";
 import { MarketHeader } from "./components/MarketHeader";
 
 import { HealthPanel } from "./components/HealthPanel";
@@ -451,7 +451,10 @@ export function App() {
       {!plein && <footer className="axiom-status">
         <SessionStrip />
         {vueCourbe ? <div className="terminal-preview">
-          Graphique temporaire <a href={location.pathname}>Retrouver ma session</a>
+          {vueAxis
+            ? <button type="button" title="AXIS sur repli · essai" onClick={() => voirSignalAxis()}>AXIS · Dernier signal</button>
+            : "Graphique temporaire"}
+          <a href={location.pathname}>Retrouver ma session</a>
         </div> : <TickerBand />}
       </footer>}
       {/* Taskbar des fenêtres ouvertes — DANS LE FLUX (dernier enfant du flex-col) : elle

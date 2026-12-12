@@ -42,6 +42,8 @@ import {
 } from "../data/daemon";
 import { formatCompact, formatDateHeure } from "../lib/format";
 import { ThemeSwitcher } from "./ThemeSwitcher";
+import { TerminalIcon } from "./TerminalIcon";
+import "./settings-panel.css";
 import { Badge, BTN_SECONDAIRE, Chargement, PortailMobile, Unusable, Vide } from "./ui";
 
 interface ApiKeyFieldProps {
@@ -100,7 +102,7 @@ function ApiKeyField({
   };
 
   return (
-    <div className="rounded-md border border-border bg-bg p-3">
+    <div className="settings-source rounded-md border border-border bg-bg p-3">
       <div className="flex items-start justify-between gap-2">
         <span className="text-sm font-medium text-text">{name}</span>
         <Badge ton={hasKey || serverKey ? "up" : "neutre"}>
@@ -110,9 +112,10 @@ function ApiKeyField({
       <p className="mt-1 text-[11px] leading-snug text-text-dim">{purpose}</p>
 
       {showForm ? (
-        <div className="mt-2 space-y-2">
+        <div className="settings-field mt-3">
           <input
             type="password"
+            aria-label={placeholder}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -254,9 +257,7 @@ function RefSymbolSection() {
 
   return (
     <>
-      <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-        Indicateurs croisés
-      </h3>
+      <h3 id="reglages-indicateurs" tabIndex={-1}>Indicateurs croisés</h3>
       <p className="mt-1 text-[11px] leading-snug text-text-dim">
         Symbole de référence commun aux indicateurs statistiques (corrélation, bêta,
         spread z-score). Sa close est alignée sur les bougies du chart.
@@ -296,9 +297,7 @@ function RisqueSection() {
 
   return (
     <>
-      <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-        Risque
-      </h3>
+      <h3 id="reglages-risque" tabIndex={-1}>Risque</h3>
       <p className="mt-1 text-[11px] leading-snug text-text-dim">
         Sert au dimensionnement affiché par l'outil position. Aucun ordre n'est passé,
         aucune position réelle n'est lue.
@@ -407,9 +406,7 @@ function SauvegardesSection({ open }: { open: boolean }) {
 
   return (
     <>
-      <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-        Sauvegardes
-      </h3>
+      <h3 id="reglages-sauvegardes" tabIndex={-1}>Sauvegardes</h3>
       <p className="mt-1 text-[11px] leading-snug text-text-dim">
         Sauvegardes quotidiennes du daemon, conservées 30 jours : graphique, jeux d’indicateurs,
         watchlist, fenêtres, session, notes, dessins, journal de trades, portefeuille, alertes et workspaces.
@@ -486,6 +483,13 @@ function SauvegardesSection({ open }: { open: boolean }) {
     </>
   );
 }
+
+// Raccourcis internes au panneau : ne changent ni l’URL ni la section montée.
+// Le focus sur le titre place Tab directement au premier champ de la rubrique.
+const RUBRIQUES = [
+  ["api", "Clés API"], ["apparence", "Apparence"], ["indicateurs", "Indicateurs"],
+  ["risque", "Risque"], ["aide", "Aide"], ["sauvegardes", "Sauvegardes"],
+] as const;
 
 export function SettingsPanel() {
   const open = useStore(settingsUiStore, (s) => s.open);
@@ -569,14 +573,15 @@ export function SettingsPanel() {
         aria-modal="true"
         aria-label="Réglages"
         tabIndex={-1}
-        className={`absolute right-0 top-0 flex h-full w-[min(380px,92vw)] flex-col border-l border-border bg-surface shadow-2xl outline-none transition-transform duration-200 ${
+        className={`settings-panel absolute right-0 top-0 flex h-full flex-col border-l border-border bg-surface shadow-2xl outline-none transition-transform duration-200 ${
           open ? "translate-x-0" : "translate-x-full"
         }`}
       >
         {/* En-tête du panneau. */}
-        <header className="flex items-center justify-between border-b border-border px-4 py-3">
+        <header className="flex items-center gap-3">
+          <span><TerminalIcon name="settings" size={21} /></span>
           <div>
-            <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-text">Réglages</h2>
+            <h2>Réglages</h2>
             <p className="text-[11px] text-text-dim">Clés API et apparence</p>
           </div>
           <button
@@ -585,16 +590,27 @@ export function SettingsPanel() {
             aria-label="Fermer les réglages"
             className="rounded p-1 text-lg leading-none text-text-dim transition hover:bg-bg hover:text-text"
           >
-            ✕
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+              <path d="M5 5l14 14M19 5 5 19" />
+            </svg>
           </button>
         </header>
 
+        <nav aria-label="Rubriques des réglages">
+          {RUBRIQUES.map(([id, nom]) => (
+            <button key={id} type="button" aria-controls={`reglages-${id}`} onClick={() => {
+              const titre = document.getElementById(`reglages-${id}`);
+              titre?.focus({ preventScroll: true });
+              titre?.scrollIntoView({ block: "start" });
+            }}>{nom}</button>
+          ))}
+        </nav>
+
         {/* Corps défilable. */}
-        <div className="flex-1 overflow-y-auto px-4 py-4">
+        <div className="settings-content flex-1 overflow-y-auto">
           {/* --- Clés API --- */}
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-            Clés API
-          </h3>
+          <h3 id="reglages-api" tabIndex={-1}>Clés API</h3>
           <p className="mt-1 text-[11px] leading-snug text-text-dim">
             Les clés serveur sont disponibles automatiquement. Vous pouvez les remplacer sur cet appareil par vos clés personnelles.
           </p>
@@ -735,9 +751,7 @@ export function SettingsPanel() {
           </div>
 
           {/* --- Apparence --- */}
-          <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-            Apparence
-          </h3>
+          <h3 id="reglages-apparence" tabIndex={-1}>Apparence</h3>
           <div className="mt-3 flex items-center justify-between rounded-md border border-border bg-bg px-3 py-2.5">
             <span className="text-sm text-text">Thème</span>
             <ThemeSwitcher />
@@ -750,9 +764,7 @@ export function SettingsPanel() {
           <RisqueSection />
 
           {/* --- Onboarding --- */}
-          <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-            Aide
-          </h3>
+          <h3 id="reglages-aide" tabIndex={-1}>Aide</h3>
           <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-border bg-bg px-3 py-2.5">
             <div className="min-w-0">
               <span className="text-sm text-text">Onboarding</span>

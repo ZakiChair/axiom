@@ -1,0 +1,145 @@
+/* Réglages reste monté dans un portail, en dehors de .axiom-app. */
+.settings-panel {
+  --settings-space: clamp(14px, 4vw, 22px);
+  --settings-hover: color-mix(in srgb, var(--text) 7%, var(--surface));
+  --settings-edge: color-mix(in srgb, var(--text) 12%, var(--border));
+  --settings-selection: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  width: min(530px, 100%);
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--surface);
+}
+/* Un panneau fermé reste monté pour conserver les brouillons. Ses boutons
+   hors écran ne doivent plus être atteignables par Tab après la fermeture. */
+.axiom-settings-shell[aria-hidden=true] .settings-panel {
+  visibility: hidden;
+  transition: transform 200ms, visibility 0s 200ms;
+}
+.settings-panel > header {
+  flex: none;
+  padding: 16px var(--settings-space) 12px;
+}
+.settings-panel > header > span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--accent);
+  background: var(--settings-selection);
+}
+.settings-panel h2 { font-weight: 640; font-size: 18px; letter-spacing: -.025em; }
+.settings-panel > header p { font-size: 12px; }
+.settings-panel > header button {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 8px;
+}
+.settings-panel > header button:hover { background: var(--settings-hover); }
+.settings-panel :is(button, input, a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.settings-panel nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: none;
+  gap: 5px;
+  padding: 0 var(--settings-space) 15px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-panel nav button {
+  padding: 7px 2px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 525;
+  background: var(--bg);
+  color: var(--n-300);
+}
+.settings-panel nav button:is(:hover, :focus-visible, :active) {
+  background-color: var(--settings-selection);
+  color: var(--accent);
+}
+.settings-content {
+  padding: 18px var(--settings-space) max(28px, env(safe-area-inset-bottom));
+  scrollbar-width: thin;
+  scrollbar-color: var(--settings-edge) transparent;
+  overscroll-behavior: contain;
+}
+.settings-content > h3 {
+  font-weight: 625;
+  letter-spacing: -.015em;
+  font-size: 16px;
+  line-height: 1.5;
+  scroll-margin-top: 18px;
+  outline: none;
+}
+.settings-content > h3:not(:first-child) { margin-top: 26px; }
+.settings-content > h3:focus { color: var(--accent); }
+.settings-content p,
+.settings-content label .block { font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.settings-content :is(.rounded-md, .rounded.border.bg-bg) { border-radius: 10px; }
+.settings-content :is(.rounded-md, .rounded.border.bg-bg):focus-within { border-color: var(--settings-edge); }
+.settings-content .rounded-md .text-sm { font-weight: 540; }
+.settings-content input {
+  border: 1px solid var(--settings-edge);
+  background: var(--surface);
+  padding: 7px 10px;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 13px;
+  border-radius: 7px;
+}
+.settings-content input[type=number] { min-width: 5.5rem; }
+.settings-content input:focus { border-color: var(--ring); }
+.settings-content button.rounded {
+  min-height: 36px;
+  font-size: 12px;
+  font-weight: 535;
+  border-radius: 7px;
+  color: var(--n-300);
+}
+.settings-content button.border:hover { border-color: var(--settings-edge); background-color: var(--settings-hover); }
+.settings-content button.text-down { color: var(--down); }
+.settings-content button.bg-accent { color: var(--accent-ink); }
+.settings-content .settings-source { padding: 15px; }
+.settings-source > div:first-child { flex-wrap: wrap; align-items: center; }
+.settings-source > div:first-child > .text-sm { font-weight: 610; font-size: 15px; }
+.settings-source .axiom-badge {
+  font-size: 11px;
+  font-weight: 530;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+  border-color: transparent;
+  background-color: var(--settings-hover);
+}
+.settings-source .axiom-badge.text-up { background-color: color-mix(in srgb, var(--up) 12%, var(--surface)); }
+.settings-field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.settings-field input { flex: 1 1 210px; }
+.settings-source > p:last-child { font-size: 11.5px; }
+.settings-source a { display: inline-block; font-weight: 540; text-underline-offset: 3px; }
+.settings-content label { flex-wrap: wrap; }
+.settings-content label > span:first-child { flex: 1 1 172px; }
+.axiom-mobile .settings-panel > header button { min-width: 44px; min-height: 44px; }
+.axiom-mobile .settings-panel nav button { min-height: 42px; }
+.axiom-mobile .settings-content button.rounded { min-height: 44px; }
+@media (min-width: 530px) and (min-height: 481px) {
+  .settings-panel nav { display: flex; }
+  .settings-panel nav button { flex: 1 0 auto; padding-inline: 4px; }
+}
+@media (max-width: 400px) {
+  .settings-panel nav button { font-size: 11.5px; }
+  .settings-field input { flex-basis: 100%; }
+  .settings-content .settings-source { padding: 12px; }
+}
+@media (max-height: 480px) {
+  .settings-panel > header { padding-block: 4px; }
+  .settings-panel > header p { display: none; }
+  .settings-panel nav { display: flex; overflow-x: auto; padding-bottom: 6px; }
+  .settings-panel nav button { flex: none; padding-inline: 9px; }
+}

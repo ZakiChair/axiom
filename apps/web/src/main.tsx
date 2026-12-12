@@ -5,7 +5,7 @@ import { chartStyleStore } from "./store/chartStyle";
 import { marketStore } from "./store/market";
 import { onboardingStore } from "./store/onboarding";
 import { indicatorsStore } from "./store/indicators";
-import { vueCourbe } from "./lib/vueCourbe";
+import { vueAxis, vueCourbe } from "./lib/vueCourbe";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { enablePersistence, hydrateStores } from "./store/persist";
 import { startMacroHistoryPolling } from "./store/macroHistory";
@@ -22,12 +22,13 @@ async function bootstrap(): Promise<void> {
   await initializeServerCredentials();
 
   if (vueCourbe) {
-    // Seule l'apparence est partagée. Ne pas restaurer ni sauvegarder les fenêtres
+    // Ne pas restaurer ni sauvegarder les fenêtres
     // et les études du terminal principal pendant la consultation de cette vue.
     onboardingStore.setState({ completed: true });
     chartStyleStore.setState({ mode: "line" });
     indicatorsStore.getState().setAll([{ defId: "volume", params: {} }]);
-    marketStore.getState().setMarket({ exchange: "binance", symbol: "BTCUSDT", timeframe: "1h" });
+    if (vueAxis) indicatorsStore.getState().append([{ defId: "stratAxis", params: { repliConfirme: true } }]);
+    marketStore.getState().setMarket({ exchange: "binance", symbol: "BTCUSDT", timeframe: vueAxis ? "4h" : "1h" });
   } else {
     hydrateStores();
     seedMacroHistoryFromPersistedMcap();

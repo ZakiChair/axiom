@@ -20,7 +20,11 @@ import type { IndicatorDef } from "@axiom/types";
 import { indicatorsStore, formatInstanceLabel } from "../store/indicators";
 import { marketStore } from "../store/market";
 import { tfAtLeast } from "../chart/tfOrder";
-import { CLASSES_CHAMP, EnteteMenuMobile, PortailMobile, indexRoving } from "./ui";
+import { EnteteMenuMobile, PortailMobile, indexRoving } from "./ui";
+import { ModeAxis } from "./ModeAxis";
+import { TerminalIcon } from "./TerminalIcon";
+import "./catalogues.css";
+import "./strategies.css";
 import { InstanceParamsEditor } from "./InstanceParamsEditor";
 import { raisonUnusableIndicateur } from "../lib/indicatorUsability";
 
@@ -61,7 +65,7 @@ export function sectionsStrategies(defs: IndicatorDef[]): Array<[SectionStrategi
   return sections;
 }
 
-export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean }) {
+export function StrategyMenu({ initialOpen = false, retrouver }: { initialOpen?: boolean; retrouver?: () => void }) {
   const [open, setOpen] = useState(initialOpen);
   const [query, setQuery] = useState("");
   // instanceId dont l'éditeur de params est déplié (un seul à la fois).
@@ -76,7 +80,10 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
   const duplicate = useStore(indicatorsStore, (s) => s.duplicate);
   const updateParams = useStore(indicatorsStore, (s) => s.updateParams);
 
-  const strategies = useMemo(() => defsStrategie(), []);
+  const strategies = useMemo(() => {
+    const rang = (id: string) => id === "stratAxis" ? 0 : id === "stratAxisSr" ? 1 : 2;
+    return defsStrategie().sort((a, b) => rang(a.id) - rang(b.id));
+  }, []);
 
   // Foyer exclusif : ce menu ne montre QUE les instances de stratégies.
   const activesStrategie = useMemo(
@@ -95,7 +102,8 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
   const filtered = useMemo(() => {
     if (!q) return strategies;
     return strategies.filter(
-      (d) => d.name.toLowerCase().includes(q) || d.id.toLowerCase().includes(q),
+      (d) => d.name.toLowerCase().includes(q) || d.id.toLowerCase().includes(q) ||
+        (d.id === "stratAxis" && "axis sur repli".includes(q)),
     );
   }, [q, strategies]);
 
@@ -114,11 +122,13 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
   function onKeyDownPanneau(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
       declencheurRef.current?.focus();
       return;
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+    if (e.target !== rechercheRef.current && !(e.target as HTMLElement).closest("[data-item-strategie]")) return;
     // Home/End réservés au champ de recherche : n'intercepter que hors input.
     if ((e.key === "Home" || e.key === "End") && document.activeElement === rechercheRef.current) return;
     const items = itemsAjout();
@@ -133,6 +143,7 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
     <div className="relative">
       <button
         ref={declencheurRef}
+        aria-expanded={open}
         type="button"
         onClick={() => setOpen((v) => !v)}
         title={`${strategies.length} stratégies · ${activesStrategie.length} active${
@@ -157,13 +168,21 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
         <div
           ref={panneauRef}
           onKeyDown={onKeyDownPanneau}
-          className="axiom-menu-mobile absolute left-0 top-full z-50 mt-1 flex max-h-[70vh] w-72 flex-col rounded border border-neutral-800 bg-neutral-900 shadow-xl"
+          className="axiom-menu-mobile axiom-strategies absolute top-full z-50 mt-1 flex flex-col"
         >
           <EnteteMenuMobile titre="Stratégies" fermer={() => setOpen(false)} />
+          <div className="catalogue-recherche">
+            <TerminalIcon name="search" />
+            <input ref={rechercheRef} type="search" aria-label="Rechercher une stratégie"
+              value={query} onChange={(e) => setQuery(e.target.value)} autoFocus
+              placeholder="Rechercher… (croisement, AXIS…)" />
+            <span role="status">{filtered.length}/{strategies.length}</span>
+          </div>
+          <div className="strategies-contenu">
           {/* Section « Actives » : les instances de stratégies, éditables par instance. */}
           {activesStrategie.length > 0 && (
-            <div className="border-b border-neutral-800 p-1">
-              <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
+            <div className="strategies-actives">
+              <div className="catalogue-groupe">
                 Actives <span className="text-neutral-600">{activesStrategie.length}</span>
               </div>
               {activesStrategie.map((inst) => {
@@ -171,12 +190,12 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
                 const label = def ? formatInstanceLabel(def, inst.params) : inst.defId;
                 const isEditing = editingId === inst.instanceId;
                 return (
-                  <div key={inst.instanceId} className="rounded hover:bg-neutral-800/60">
+                  <div key={inst.instanceId} className="strategie-active">
                     <div className="flex items-center gap-1 px-2 py-1.5 text-sm text-neutral-200">
-                      <span className="flex-1 truncate">{label}</span>
-                      {def && (
+                      <span className="flex-1 truncate" title={label}>{inst.defId === "stratAxis" ? "AXIS" : label}</span>
+                      {def && inst.defId !== "stratAxis" && (
                         <span className="text-[10px] uppercase text-neutral-500">
-                          {def.pane === "overlay" ? "prix" : "pane"}
+                          {def.pane === "overlay" ? "prix" : "volet"}
                         </span>
                       )}
                       <button
@@ -193,6 +212,7 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
                           type="button"
                           title="Éditer les paramètres"
                           aria-label="Éditer les paramètres"
+                          aria-expanded={isEditing}
                           onClick={() =>
                             setEditingId((cur) => (cur === inst.instanceId ? null : inst.instanceId))
                           }
@@ -200,7 +220,7 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
                             isEditing ? "text-accent" : "text-neutral-400"
                           }`}
                         >
-                          ✎
+                          <TerminalIcon name="settings" size={16} />
                         </button>
                       )}
                       <button
@@ -216,9 +236,13 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
                         ✕
                       </button>
                     </div>
+                    {inst.defId === "stratAxis" && (
+                      <ModeAxis instance={inst} modifier={params => updateParams(inst.instanceId, params)} fermer={() => { setOpen(false); retrouver?.(); }} />
+                    )}
                     {isEditing && def && (
                       <InstanceParamsEditor
                         def={def}
+                        modeAxisAffiche
                         instance={inst}
                         onChange={(params) => updateParams(inst.instanceId, params)}
                       />
@@ -229,34 +253,18 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
             </div>
           )}
 
-          {/* Recherche */}
-          <div className="border-b border-neutral-800 p-2">
-            <input
-              ref={rechercheRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Rechercher… (croisement, squeeze, divergence…)"
-              autoFocus
-              className={`${CLASSES_CHAMP} w-full`}
-            />
-            <p className="mt-1 px-0.5 text-[10px] text-text-dim">
-              {filtered.length}/{strategies.length} · setups actionnables
-            </p>
-          </div>
-
           {/* Catalogue SECTIONNÉ scrollable (Stratégies / Divergences / Spot vs Perp)
               — cliquer AJOUTE une instance. */}
-          <div className="flex-1 overflow-y-auto p-1">
+          <div className="strategies-liste">
             {filtered.length === 0 && (
-              <div className="px-2 py-6 text-center text-xs text-text-dim">
+              <div className="catalogue-vide">
                 Aucune stratégie trouvée.
               </div>
             )}
 
             {sectionsStrategies(filtered).map(([section, defsSection]) => (
               <div key={section} className="mb-1">
-                <div className="px-2 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-dim">
+                <div className="catalogue-groupe">
                   {LIBELLES_SECTIONS_STRATEGIE[section]}
                 </div>
                 {defsSection.map((def) => {
@@ -274,7 +282,13 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
                   title={raisonUnusable ?? (disabledTf ? `Nécessite ≥ ${def.minTimeframe}` : "Ajouter une instance")}
                   disabled={disabled}
                   onClick={() => {
-                    if (!disabled) add(def.id);
+                    if (disabled) return;
+                    add(def.id);
+                    // L'instance ajoutée précède le catalogue et peut se trouver hors champ.
+                    requestAnimationFrame(() => {
+                      const dernier = panneauRef.current?.querySelector(".strategie-active:last-child");
+                      dernier?.scrollIntoView({ block: "nearest" });
+                    });
                   }}
                   className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
                     disabled
@@ -282,11 +296,15 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
                       : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
                   }`}
                 >
-                  <span className="text-accent">＋</span>
-                  <span className="min-w-0 flex-1 truncate">{def.name}</span>
+                  <span aria-hidden="true" className="text-accent">+</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{def.name}</span>
+                    {def.id === "stratAxis" && <small>Confluence de six indicateurs · classique ou sur repli</small>}
+                    {def.id === "stratAxisSr" && <small>Supports, résistances et réactions du prix</small>}
+                  </span>
                   {raisonUnusable !== null && (
                     <span className="shrink-0 rounded bg-down/15 px-1 text-[9px] tracking-wider text-down">
-                      UNUSABLE
+                      Indisponible
                     </span>
                   )}
                   {/* Statut de validation HORS du `truncate` : dans le nom, il était la
@@ -306,13 +324,14 @@ export function StrategyMenu({ initialOpen = false }: { initialOpen?: boolean })
                     </span>
                   )}
                   <span className="text-[10px] uppercase text-neutral-500">
-                    {def.pane === "overlay" ? "prix" : "pane"}
+                    {def.pane === "overlay" ? "prix" : "volet"}
                   </span>
                 </button>
               );
                 })}
               </div>
             ))}
+          </div>
           </div>
         </div>
         </PortailMobile>

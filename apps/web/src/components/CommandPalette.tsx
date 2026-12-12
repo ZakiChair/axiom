@@ -1,5 +1,5 @@
 /**
- * CommandPalette — palette de commandes ⌘K, esthétique terminal (mono, dense).
+ * CommandPalette — palette de commandes ⌘K.
  *
  * Ouverte par ⌘K/Ctrl+K (ou la touche « ? » pour l'aide), elle propose une ligne de
  * saisie unique façon Bloomberg : recherche fuzzy sur le registre de commandes, plus
@@ -19,13 +19,17 @@ import {
   parseNavigation,
   commandeNavigation,
   rechercher,
-  CATEGORIE_LABEL,
+  CATEGORIE_LABEL_LONG,
+  type CategorieCommande,
   type Commande,
   type NavCommande,
 } from "../commands/registry";
 import { RACCOURCIS_AIDE, lignesMnemoniques } from "../commands/hotkeys";
 import { URL_SIGNALER_PROBLEME } from "../lib/lienRetours";
 import { PortailMobile } from "./ui";
+import { useMobileLayout } from "../hooks/useMobileLayout";
+import { TerminalIcon } from "./TerminalIcon";
+import "./catalogues.css";
 
 /** Entrée d'historique persistée (id de commande + texte de saisie pour rejouer la navigation). */
 interface EntreeHistorique {
@@ -115,7 +119,18 @@ function lireHistorique(): EntreeHistorique[] {
   return [];
 }
 
+const categories = {
+  toutes: "Toutes",
+  panneau: "Panneaux",
+  indicateur: "Indicateurs",
+  action: "Actions",
+  theme: "Thèmes",
+  timeframe: "Unités",
+  navigation: "Navigation",
+} satisfies Record<CategorieCommande | "toutes", string>;
+
 export function CommandPalette() {
+  const mobile = useMobileLayout();
   const ouvert = useStore(paletteStore, (s) => s.ouvert);
   const mode = useStore(paletteStore, (s) => s.mode);
   const fermer = useStore(paletteStore, (s) => s.fermer);
@@ -126,52 +141,72 @@ export function CommandPalette() {
   const registre = useMemo(() => construireRegistre(), [ouvert]);
   const [requete, setRequete] = useState("");
   const [indexSel, setIndexSel] = useState(0);
+  const [filtre, setFiltre] = useState("");
   const [historique, setHistorique] = useState<EntreeHistorique[]>(() => lireHistorique());
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listeRef = useRef<HTMLDivElement>(null);
+  const aideRef = useRef<HTMLDivElement>(null);
 
-  // Liste affichée : navigation synthétisée + fuzzy sur requête, sinon historique / registre.
-  const items = useMemo<Item[]>(() => {
-    const q = requete.trim();
-    if (q.length === 0) {
-      const histo: Item[] = [];
-      for (const e of historique) {
-        if (e.id === "nav") {
-          const nav = parseNavigation(e.texte);
-          if (nav !== null) histo.push({ cmd: commandeNavigation(nav), texte: e.texte });
-        } else {
-          const cmd = registre.find((c) => c.id === e.id);
-          if (cmd !== undefined) histo.push({ cmd, texte: e.texte });
-        }
+  // L'historique propose uniquement les commandes qui existent encore.
+  const recentes = useMemo(() => {
+    const items: Item[] = [];
+    for (const e of historique) {
+      if (e.id === "nav") {
+        const nav = parseNavigation(e.texte);
+        if (nav !== null) items.push({ cmd: commandeNavigation(nav), texte: e.texte });
+      } else {
+        const cmd = registre.find((c) => c.id === e.id);
+        if (cmd !== undefined) items.push({ cmd, texte: e.texte });
       }
-      if (histo.length > 0) return histo;
-      return registre.map((cmd) => ({ cmd, texte: "" }));
     }
-    return construireItemsRecherche(q, registre);
-  }, [requete, registre, historique]);
+    return items;
+  }, [historique, registre]);
+
+  // À la première frappe on quitte les commandes récentes pour chercher dans tout le registre.
+  const avecHistorique = !requete.trim() && recentes.length > 0;
+  const categorie = filtre || (avecHistorique ? "recentes" : "toutes");
+  const options = Object.entries(avecHistorique ? { recentes: "Récentes", ...categories } : categories);
+  const items = useMemo<Item[]>(() => {
+    if (categorie === "recentes") return recentes;
+    const q = requete.trim();
+    const liste = q ? construireItemsRecherche(q, registre) : registre.map((cmd) => ({ cmd, texte: "" }));
+    return categorie === "toutes" ? liste : liste.filter(({ cmd }) => cmd.categorie === categorie);
+  }, [requete, registre, categorie, recentes]);
+
+  const choisir = (valeur: string) => {
+    setFiltre(valeur === "recentes" ? "" : valeur);
+    if (!mobile) inputRef.current?.focus();
+  };
 
   // Ouverture : recharge l'historique, remet la saisie à zéro, focalise le champ.
   useEffect(() => {
     if (!ouvert) return;
     setHistorique(lireHistorique());
     setRequete("");
+    setFiltre("");
     setIndexSel(0);
-    // Focus différé : l'input vient d'être monté.
-    const t = window.setTimeout(() => inputRef.current?.focus(), 0);
-    return () => window.clearTimeout(t);
+    const origine = document.activeElement;
+    return () => {
+      // L'action peut avoir ouvert une autre surface avec son propre focus.
+      if (document.activeElement === document.body && origine instanceof HTMLElement) origine.focus();
+    };
   }, [ouvert]);
+
+  useEffect(() => {
+    if (ouvert) (mode === "aide" ? aideRef : inputRef).current?.focus();
+  }, [ouvert, mode]);
 
   // Toute évolution de la liste réinitialise la sélection en tête.
   useEffect(() => {
     setIndexSel(0);
-  }, [requete]);
+  }, [requete, categorie]);
 
   // Fait défiler l'élément sélectionné dans la vue.
   useEffect(() => {
     const el = listeRef.current?.querySelector<HTMLElement>(`[data-idx="${indexSel}"]`);
     el?.scrollIntoView({ block: "nearest" });
-  }, [indexSel, items]);
+  }, [indexSel, items, mode]);
 
   // Échap ferme (couvre le mode aide, sans champ focalisé).
   useEffect(() => {
@@ -206,6 +241,7 @@ export function CommandPalette() {
   };
 
   const onKeyDownInput = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (e.nativeEvent.isComposing || !items.length) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setIndexSel((i) => Math.min(items.length - 1, i + 1));
@@ -220,124 +256,112 @@ export function CommandPalette() {
   };
 
   const selection = items[indexSel];
+  const titre = mode === "aide" ? "Aide des raccourcis" : "Palette de commandes";
+  const retour = <button type="button" onClick={fermer} aria-label="Fermer les commandes"
+    className="palette-fermer" title="Fermer (Échap)">×</button>;
+
+  function garderFocus(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "Tab" || e.defaultPrevented) return;
+    const controles = e.currentTarget.querySelectorAll<HTMLElement>('input, select, button:not([role="option"]), a[href], [tabindex="0"]');
+    const debut = controles[0], fin = controles[controles.length - 1];
+    if ((e.shiftKey && e.target === debut) || (!e.shiftKey && e.target === fin)) {
+      e.preventDefault();
+      (e.shiftKey ? fin : debut)?.focus();
+    }
+  }
 
   return (
     <PortailMobile fermer={fermer}>
-    <div
-      className="axiom-palette fixed inset-0 z-[60] flex items-start justify-center bg-black/60 backdrop-blur-sm pt-[12vh]"
-      onMouseDown={fermer}
-    >
-      {/* Panneau (mousedown stoppé pour ne pas fermer au clic interne). */}
-      <div
-        onMouseDown={(e) => e.stopPropagation()}
-        className="axiom-palette-dialog w-[min(680px,94vw)] overflow-hidden rounded-lg border border-border bg-surface font-mono shadow-2xl"
-        role="dialog"
-        aria-modal="true"
-        aria-label={mode === "aide" ? "Aide des raccourcis" : "Palette de commandes"}
-      >
-        <div className="axiom-fermer-mobile items-center justify-between border-b border-border px-4 py-2"><span className="text-sm text-text">{mode === "aide" ? "Aide" : "Commandes"}</span><button type="button" onClick={fermer} aria-label="Fermer les commandes" className="rounded border border-border px-3 py-2 text-sm text-text">Fermer</button></div>
-        {mode === "aide" ? (
-          <div>
-            <div className="border-b border-border px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-              Aide — raccourcis clavier
-            </div>
-            <div className="max-h-[60vh] overflow-y-auto p-2">
-              {[...RACCOURCIS_AIDE, ...lignesMnemoniques(registre)].map((r) => (
-                <div
-                  key={r.description}
-                  className="flex items-center gap-3 px-2 py-1.5 text-sm"
-                >
-                  <kbd className="w-32 shrink-0 rounded border border-border bg-bg px-2 py-0.5 text-center text-[11px] text-accent">
-                    {r.touche}
-                  </kbd>
-                  <span className="text-text">{r.description}</span>
-                </div>
-              ))}
-            </div>
-            <div className="border-t border-border px-4 py-2 text-[10px] text-text-dim">
-              Échap pour fermer · ⌘K pour les commandes ·{" "}
-              <a
-                href={URL_SIGNALER_PROBLEME}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-accent hover:underline"
-              >
-                Signaler un problème
-              </a>
-            </div>
-          </div>
-        ) : (
-          <div>
-            {/* Ligne de saisie type terminal. */}
-            <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-              <span aria-hidden className="text-accent">›</span>
-              <input
-                ref={inputRef}
-                value={requete}
-                onChange={(e) => setRequete(e.target.value)}
-                onKeyDown={onKeyDownInput}
-                placeholder="Commande — ex. SOL 4H · RSI · DES · THEME MATRIX"
-                spellCheck={false}
-                autoComplete="off"
-                aria-label="Saisie de commande"
-                className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-text-dim"
-              />
-              <span className="shrink-0 text-[10px] uppercase tracking-wider text-text-dim">
-                {items.length} résultat{items.length > 1 ? "s" : ""}
-              </span>
-            </div>
-
-            {/* Résultats. */}
-            <div
-              ref={listeRef}
-              role="listbox"
-              aria-activedescendant={items.length > 0 && indexSel >= 0 ? `palette-item-${indexSel}` : undefined}
-              className="max-h-[52vh] overflow-y-auto py-1"
-            >
-              {items.length === 0 ? (
-                <div className="px-4 py-6 text-center text-sm text-text-dim">
-                  Aucune commande. Essayez « RSI », « SOL 4H », « DES »…
-                </div>
-              ) : (
-                items.map((it, i) => (
+      <div className="axiom-palette fixed inset-0 z-[60] flex items-start justify-center bg-black/60 backdrop-blur-sm"
+        onMouseDown={fermer}>
+        <div className="axiom-palette-dialog" role="dialog" aria-modal="true" aria-label={titre}
+          onMouseDown={(e) => e.stopPropagation()} onKeyDown={garderFocus}>
+          {mode === "aide" ? (
+            <>
+              <div className="catalogue-recherche">
+                <strong className="flex-1 text-text">Raccourcis clavier</strong>
+                <button type="button" className="text-accent" onClick={() => paletteStore.getState().ouvrir("commandes")}>
+                  Commandes
+                </button>
+                {retour}
+              </div>
+              <div className="palette-aide" ref={aideRef} tabIndex={0} role="region" aria-label="Raccourcis clavier">
+                {[...RACCOURCIS_AIDE, ...lignesMnemoniques(registre)].map((r) => (
+                  <div key={r.description}>
+                    <kbd className="palette-touche">{r.touche}</kbd>
+                    <span>{r.description}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="catalogue-aide">
+                <a href={URL_SIGNALER_PROBLEME} target="_blank" rel="noopener noreferrer"
+                  className="mr-auto text-accent hover:underline">Signaler un problème</a>
+                <span><kbd>Échap</kbd> Fermer</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="catalogue-recherche">
+                <TerminalIcon name="search" size={20} />
+                <input
+                  ref={inputRef}
+                  value={requete}
+                  onChange={(e) => setRequete(e.target.value)}
+                  onKeyDown={onKeyDownInput}
+                  placeholder={mobile ? "Commande…" : "Commande — SOL 4H, RSI, DES…"}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-label="Saisie de commande"
+                  aria-autocomplete="list"
+                  aria-controls="palette-resultats"
+                  aria-activedescendant={selection ? `palette-item-${indexSel}` : undefined}
+                />
+                <span role="status">{items.length} <span>résultat{items.length > 1 ? "s" : ""}</span></span>
+                <button type="button" className="palette-aide-bouton" title="Raccourcis clavier"
+                  aria-label="Aide des raccourcis" onClick={() => paletteStore.getState().ouvrir("aide")}>?</button>
+                {retour}
+              </div>
+              <div className="palette-filtres" role="group" aria-label="Filtrer les commandes">
+                {mobile ? (
+                  <select aria-label="Catégorie des commandes" value={categorie} onChange={(e) => choisir(e.target.value)}>
+                    {options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                ) : options.map(([id, label]) => (
+                  <button key={id} type="button" aria-pressed={categorie === id}
+                    onClick={() => choisir(id)}>{label}</button>
+                ))}
+              </div>
+              <div ref={listeRef} role="listbox" id="palette-resultats" aria-label="Commandes" className="palette-liste">
+                {!items.length && <p className="catalogue-vide">Aucune commande. Essayez « RSI », « SOL 4H » ou « DES ».</p>}
+                {items.map((it, i) => (
                   <button
                     key={`${it.cmd.id}:${it.texte}:${i}`}
                     id={`palette-item-${i}`}
                     data-idx={i}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={i === indexSel}
-                    onMouseEnter={() => setIndexSel(i)}
+                    onPointerMove={(e) => { if (e.pointerType === "mouse") setIndexSel(i); }}
                     onClick={() => executer(it)}
-                    className={`flex w-full items-center gap-3 px-4 py-1.5 text-left ${
-                      it.cmd.id === "nav" ? "border-l-2 border-accent " : ""
-                    }${i === indexSel ? "bg-accent/15" : "hover:bg-bg"}`}
                   >
-                    {/* Mnémoniques COMPOSÉS ici (« THEME BLOOMBERG », « JEU SWING ») : la
-                        largeur partagée des tokens simples (w-16) les tronquerait — la
-                        palette garde sa colonne large. LARGEUR_MNEMONIQUE reste pour le
-                        menu Fonctions et l'en-tête de fenêtre (mnémoniques ≤ 6 car.). */}
-                    <span className="w-24 shrink-0 truncate text-[11px] font-semibold uppercase tracking-wider text-accent">
-                      {it.cmd.id === "nav" ? "→" : (it.cmd.mnemonique ?? "")}
+                    <span className="palette-code">
+                      {it.cmd.id === "nav" ? "→" : it.cmd.mnemonique ?? ""}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-sm text-text">{it.cmd.libelle}</span>
-                    <span className="axiom-palette-categorie shrink-0 text-[10px] uppercase tracking-wider text-text-dim">
-                      {CATEGORIE_LABEL[it.cmd.categorie]}
-                    </span>
+                    <span>{it.cmd.libelle}</span>
+                    <span className="axiom-palette-categorie">{CATEGORIE_LABEL_LONG[it.cmd.categorie]}</span>
                   </button>
-                ))
-              )}
-            </div>
-
-            {/* Aperçu de la commande sélectionnée + rappel des touches. */}
-            <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 text-[11px] text-text-dim">
-              <span className="min-w-0 truncate">{selection?.cmd.apercu ?? ""}</span>
-              <span className="axiom-palette-raccourcis shrink-0">↑↓ naviguer · ⏎ exécuter · ? aide</span>
-            </div>
-          </div>
-        )}
+                ))}
+              </div>
+              <div className="catalogue-aide">
+                <span className="palette-apercu">{selection?.cmd.apercu}</span>
+                <span className="axiom-palette-raccourcis"><kbd>↑</kbd><kbd>↓</kbd> Parcourir</span>
+                <span className="axiom-palette-raccourcis"><kbd>Entrée</kbd> Exécuter</span>
+              </div>
+            </>
+          )}
+        </div>
       </div>
-    </div>
     </PortailMobile>
   );
 }

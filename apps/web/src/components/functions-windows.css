@@ -1,0 +1,259 @@
+/* Uniquement les fenêtres du registre. Les panneaux du graphe, la barre latérale
+   et les menus du terminal emploient parfois les mêmes composants de base. */
+.axiom-floating-window {
+  --window-accent: var(--accent);
+  --window-edge: color-mix(in srgb, var(--text) 11%, var(--border));
+  --window-shade: color-mix(in srgb, var(--text) 3%, var(--surface));
+  --window-select: color-mix(in srgb, var(--accent) 15%, var(--surface));
+  --window-hover: color-mix(in srgb, var(--text) 7%, var(--surface));
+  border-color: var(--window-edge);
+  border-radius: 13px;
+  box-shadow: 0 8px 32px #0002;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+/* Le fuchsia de la palette pastel est destiné aux fonds. Le mélanger au texte
+   foncé conserve la couleur des sélections à fort contraste. */
+:root[data-theme=cute] .axiom-floating-window {
+  --window-accent: color-mix(in srgb, var(--accent) 30%, var(--text));
+}
+.axiom-floating-window[data-active=true] {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
+  box-shadow: 0 18px 52px #0004, 0 4px 14px #0002;
+}
+.axiom-window-header {
+  padding: 7px 12px 7px 14px;
+  min-height: 48px;
+  gap: 8px;
+  border-radius: 12px 12px 0 0;
+  background: var(--window-shade);
+  border-bottom: 1px solid var(--border);
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+.axiom-window-header > div:first-child::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 15px;
+  background: radial-gradient(circle, var(--text-dim) 1px, transparent 1.3px) 0 0 / 4.5px 5px;
+  opacity: .7;
+}
+.axiom-window-header > div:first-child > span:first-child {
+  padding: 4px 5px;
+  border-radius: 5px;
+  text-align: center;
+  background: var(--window-select);
+  color: var(--window-accent);
+  font-size: 11px;
+  font-weight: 680;
+  letter-spacing: .045em;
+}
+.axiom-window-header .truncate { font-size: 14px; font-weight: 610; letter-spacing: -.015em; }
+.axiom-floating-window[data-active=false] .axiom-window-header > div:first-child > span:first-child {
+  background: var(--border);
+  color: var(--text-dim);
+}
+.axiom-window-tools {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  cursor: default;
+}
+.axiom-window-tools .truncate { max-width: 76px; font-size: 11px; color: var(--text-dim); }
+.axiom-window-tools button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--n-300);
+  font-size: 13px;
+  font-weight: 600;
+}
+.axiom-window-tools button:hover { background: var(--window-hover); color: var(--text); }
+.axiom-window-tools > button:last-child:hover {
+  color: var(--down);
+  background: color-mix(in srgb, var(--down) 14%, transparent);
+}
+.axiom-window-link { border-right: 1px solid var(--window-edge); margin-right: 4px; padding-right: 6px; }
+.axiom-window-tools :is([aria-expanded=true], [aria-pressed=true]) {
+  background: var(--window-select);
+  color: var(--window-accent);
+}
+.axiom-window-groups {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--window-edge);
+  background: var(--surface);
+  box-shadow: 0 12px 32px #0004;
+}
+.axiom-window-groups > span { grid-column: 1/-1; font-size: 12px; font-weight: 550; margin-bottom: 4px; }
+.axiom-window-groups button { color: var(--text); border-color: var(--window-edge); }
+.axiom-window-groups [aria-pressed=true] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent); }
+.axiom-window-body {
+  border-radius: 0 0 12px 12px;
+  scrollbar-color: var(--window-edge) transparent;
+  scrollbar-width: thin;
+}
+
+/* Le titre est déjà affiché sur la barre déplaçable. Garder le niveau de titre
+   pour la navigation assistée, le sous-titre et toutes les actions métier. */
+.axiom-window-body > .axiom-entete-fenetre {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px;
+}
+.axiom-window-body > .axiom-entete-fenetre h2:has(> span.text-accent) {
+  position: absolute;
+  max-width: 80%;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.axiom-window-body > .axiom-entete-fenetre > div:first-child { flex: 1 1 230px; }
+.axiom-window-body > .axiom-entete-fenetre > div + div { max-width: 100%; flex-wrap: wrap; }
+.axiom-window-body > .axiom-entete-fenetre p { font-size: 12px; line-height: 1.5; margin: 0; }
+.axiom-window-body h3.uppercase {
+  text-transform: none;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text);
+}
+.axiom-window-body .axiom-note-source { font-size: 11px; line-height: 1.5; }
+.axiom-window-body :is(.axiom-tuile-stat, .axiom-table-scroll) { border-radius: 9px; }
+.axiom-window-body .axiom-tuile-stat .tabular-nums { font-weight: 595; }
+.axiom-window-body .axiom-tuile-stat .uppercase { letter-spacing: .035em; }
+
+/* Contrôles standard de ui.tsx, sans toucher aux commandes superposées aux tracés. */
+.axiom-window-body :is(input, select, textarea).border:not([type=range], [type=color], [type=checkbox], [type=radio]) {
+  border-color: var(--window-edge);
+  border-radius: 6px;
+  accent-color: var(--window-accent);
+}
+.axiom-app:not(.axiom-mobile) .axiom-window-body :is(input, select, textarea).border:not([type=range], [type=color], [type=checkbox], [type=radio]) {
+  font-size: 12px;
+  min-height: 30px;
+}
+.axiom-window-body :is(input, select, textarea).border:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+.axiom-window-body :is(.axiom-onglets, .axiom-segmente) {
+  flex-shrink: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.axiom-window-body .axiom-segmente {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg);
+}
+.axiom-window-body :is(.axiom-segmente, .axiom-onglets) > button {
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 520;
+  line-height: 1.4;
+  min-height: 30px;
+}
+.axiom-window-body .axiom-segmente > button.flex-1 { flex: 1 0 auto; padding-inline: 9px; }
+.axiom-window-body .axiom-segmente > button.rounded { font-size: 11px; min-height: 26px; }
+.axiom-window-body button.rounded.border.transition {
+  border-radius: 6px;
+  min-height: 30px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.axiom-window-body button.rounded.border.transition.text-text-dim { color: var(--n-300); }
+.axiom-window-body :is(.axiom-segmente, .axiom-onglets) > button:not(.bg-bg):enabled:hover,
+.axiom-window-body button.rounded.border.transition:where(:not([aria-pressed=true])):enabled:hover {
+  background-color: var(--window-hover);
+  border-color: var(--window-edge);
+  color: var(--text);
+}
+.axiom-window-body :is(.axiom-segmente, .axiom-onglets) > button.bg-bg,
+.axiom-window-body button.rounded.border.transition[aria-pressed=true] {
+  background-color: var(--window-select);
+  color: var(--window-accent);
+  font-weight: 600;
+}
+.axiom-window-body button.rounded.border.transition.hover\:text-down:enabled:hover { color: var(--down); }
+
+/* TableTriable garde sa grille de colonnes. L'en-tête et les lignes se
+   déplacent ensemble, même dans une fenêtre réduite sur un bureau large. */
+.axiom-window-body .axiom-table-scroll {
+  max-width: 100%;
+  max-height: var(--axiom-table-height, none);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.axiom-window-body .axiom-table-contenu { min-width: var(--axiom-table-width); }
+/* La borne de hauteur est transférée de la liste à la table, comme sur mobile. */
+.axiom-window-body .axiom-table-corps { overflow: visible; max-height: none !important; }
+.axiom-window-body .axiom-table-entete {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: var(--window-shade);
+}
+.axiom-window-body .axiom-table-entete :is(span.uppercase, button) {
+  font-size: 11px;
+  font-weight: 550;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--n-300);
+}
+.axiom-window-body .axiom-table-entete :is([aria-sort=ascending], [aria-sort=descending]) button,
+.axiom-window-body .axiom-table-entete button:is(:hover, :focus-visible) { color: var(--window-accent); }
+.axiom-window-body .axiom-table-corps > .grid { min-height: 33px; }
+.axiom-window-body .axiom-table-corps > .grid:nth-child(even) { background-color: color-mix(in srgb, var(--surface) 62%, transparent); }
+.axiom-window-body .axiom-table-corps > .grid:is(:hover, :focus-visible) { background-color: var(--window-hover); }
+.axiom-window-body .axiom-table-corps > .grid[tabindex="0"]:is(:hover, :focus-visible) {
+  background-color: var(--window-select);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+/* Surfaces de travail denses. */
+.axiom-window-body [data-source-id] {
+  border-radius: 9px;
+  background: var(--bg);
+  padding: 12px 14px;
+  font-size: 12px;
+}
+.axiom-window-body [data-source-id]:is(:hover, :focus-within) { border-color: var(--window-edge); }
+.axiom-window-body [data-source-id] .font-medium.text-text { font-size: 14px; font-weight: 595; }
+.axiom-window-body [data-source-id] > div.text-down { overflow-wrap: anywhere; }
+.axiom-window-body [data-source-id] > div.text-down p { display: inline; }
+.axiom-window-body [data-source-id] > div.text-down > .font-medium { font-weight: 550; }
+.axiom-window-body .axiom-screener section > .uppercase { color: var(--text-dim); font-size: 11px; letter-spacing: .03em; }
+.axiom-window-body .axiom-screener section > h3.uppercase { color: var(--text); font-size: 13px; letter-spacing: 0; }
+[data-window-id=portfolio] .axiom-window-body > .flex.border-b { flex-wrap: wrap; padding-block: 10px; }
+[data-window-id=portfolio] .axiom-window-body :is(.grid, section) > .uppercase { font-size: 11px; letter-spacing: .04em; }
+[data-window-id=portfolio] .axiom-window-body .grid > .rounded-md { padding-block: 10px; border-radius: 8px; }
+[data-window-id=portfolio] .axiom-window-body button.border.transition.text-text { background: var(--accent); color: var(--accent-ink); }
+[data-window-id=portfolio] .axiom-window-body button.border.transition.text-text:enabled:hover { opacity: .86; }
+[data-window-id=portfolio] .axiom-window-body button.bg-surface.text-accent { background: var(--window-select); }
+
+.axiom-mobile .axiom-window-header { border-radius: 0; touch-action: auto; }
+.axiom-mobile .axiom-window-header > div:first-child::before { display: none; }
+.axiom-mobile .axiom-window-header .truncate { font-size: 13px; }
+.axiom-mobile .axiom-window-header .axiom-window-tools .truncate { max-width: 48px; font-size: 10px; }
+.axiom-mobile .axiom-window-tools button { min-height: 44px; min-width: 44px; }
+.axiom-mobile .axiom-window-tools .axiom-window-groups { width: 258px; padding: 10px; gap: 4px; }
+.axiom-mobile .axiom-window-body { border-radius: 0; }
+.axiom-mobile .axiom-window-body :is(.axiom-segmente, .axiom-onglets) > button,
+.axiom-mobile .axiom-window-body button.rounded.border.transition { min-height: 40px; }
+.axiom-mobile .axiom-window-body .axiom-onglets { flex-wrap: nowrap; }

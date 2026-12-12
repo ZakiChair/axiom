@@ -291,7 +291,8 @@ export function MenuDeroulant({
   useEffect(() => {
     if (!ouvert) return;
     const actifs = () => Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);
-    (actifs()[0] ?? menuRef.current)?.focus();
+    // Respecter la recherche déjà focalisée, y compris à la réouverture d'un menu chargé à la demande.
+    if (!menuRef.current?.contains(document.activeElement)) (actifs()[0] ?? menuRef.current)?.focus();
     const surClicExterieur = (e: MouseEvent) => {
       if (!wrapperRef.current?.contains(e.target as Node) && !menuRef.current?.contains(e.target as Node)) setOuvert(false);
     };

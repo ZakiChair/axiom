@@ -94,16 +94,16 @@ test("bandeau : ÷BTC absent sur BTCUSDT, ÷ETH pose le ratio et le menu bascule
 
   // Le bouton scindé propose ETH (préférence par défaut) et pose le ratio SYN.
   await page.getByRole("button", { name: "÷ETH" }).click();
-  await expect(page.getByText("BTCUSDT / ETHUSDT")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-chart-banner]").getByText("BTCUSDT / ETHUSDT", { exact: true })).toBeVisible({ timeout: 15_000 });
 
   // Depuis un ratio ACTIF, le menu recompose depuis la jambe A (pas depuis le SYN).
   await page.getByRole("button", { name: "Choisir l'actif de comparaison" }).click();
   await page.getByRole("menuitem", { name: "÷SOL" }).click();
-  await expect(page.getByText("BTCUSDT / SOLUSDT")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-chart-banner]").getByText("BTCUSDT / SOLUSDT", { exact: true })).toBeVisible({ timeout: 15_000 });
 
   // ÷SOL est maintenant le ratio actif : un clic dessus détoggle vers la jambe A.
   await page.getByRole("button", { name: "÷SOL" }).click();
-  await expect(page.getByText("BTCUSDT / SOLUSDT")).toHaveCount(0);
+  await expect(page.locator("[data-chart-banner]").getByText("BTCUSDT / SOLUSDT", { exact: true })).toHaveCount(0);
 });
 
 // ───────── Lot D — ratio cross-source tradfi ÷ crypto (réf canonique Binance) ─────────
@@ -142,13 +142,13 @@ test("bandeau tradfi : ÷BTC apparaît sur GLD, pose le SYN cross-source, détog
   await boutonBtc.click();
 
   // Le bandeau affiche le label du SYN cross-source : GLD ÷ réf canonique Binance.
-  await expect(page.getByText("GLD / BTCUSDT")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-chart-banner]").getByText("GLD / BTCUSDT", { exact: true })).toBeVisible({ timeout: 15_000 });
 
   await expect(page.locator("[data-chart-status]")).toHaveCount(0);
 
   // Détoggle : retour à la jambe A (GLD sur TradFi), le bouton reste proposé.
   await boutonBtc.click();
-  await expect(page.getByText("GLD / BTCUSDT")).toHaveCount(0);
+  await expect(page.locator("[data-chart-banner]").getByText("GLD / BTCUSDT", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Source automatique", { exact: true })).toContainText("Twelve Data");
   await expect(boutonBtc).toBeVisible();
 });
@@ -390,7 +390,7 @@ test("« Autre actif… » : ETHUSDT choisi pose le ÷ETH du bouton (fixe d'abor
   // La ligne signale qu'elle reproduit le ÷ETH du menu (presentationOption).
   await expect(ethusdt).toContainText("Dénominateur du menu : ÷ETH");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("BTCUSDT / ETHUSDT")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-chart-banner]").getByText("BTCUSDT / ETHUSDT", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "÷ETH", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 

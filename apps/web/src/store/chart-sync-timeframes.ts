@@ -5,7 +5,7 @@
  * JS d'entrée, mesuré au gzip près sur la CI GitHub).
  */
 import { supportedTimeframesFor } from "../data/adapters";
-import { chartLayoutStore, linkedTargets, visibleSlotCount } from "./chart-layout";
+import { chartLayoutStore, grilleDejaRestauree, linkedTargets, restaurationGrille, visibleSlotCount } from "./chart-layout";
 import { marketIdentity, marketStore, type MarketIdentity } from "./market";
 import { replayStore } from "./replay";
 
@@ -75,10 +75,15 @@ export function demarrerSyncTimeframes(): () => void {
   };
 
   const stopMaster = marketStore.subscribe((state, previous) => {
+    if (restaurationGrille) return;
     if (state.timeframe !== previous.timeframe) propager(0);
     else if (state.exchange !== previous.exchange || state.symbol !== previous.symbol) reintegrer(0);
   });
   const stopLayout = chartLayoutStore.subscribe((state, previous) => {
+    if (restaurationGrille) {
+      derniereTimeframe = null;
+      return;
+    }
     if (propagation || !state.syncTimeframe) return;
     const count = visibleSlotCount(state.layout);
     if (!previous.syncTimeframe) {
@@ -117,7 +122,7 @@ export function demarrerSyncTimeframes(): () => void {
   });
 
   const initial = chartLayoutStore.getState();
-  if (initial.syncTimeframe) alignerDepuisFocus(initial.focus, visibleSlotCount(initial.layout));
+  if (initial.syncTimeframe && !grilleDejaRestauree(initial)) alignerDepuisFocus(initial.focus, visibleSlotCount(initial.layout));
 
   return () => {
     stopMaster();

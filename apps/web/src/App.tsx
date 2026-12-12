@@ -10,8 +10,9 @@
  * composant passent par `commands/windowPanels.ts` (windowManager only) pour ne
  * pas tirer le graphe chart/canvas au démarrage.
  */
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type LazyExoticComponent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
+import { TerminalIcon } from "./components/TerminalIcon";
 import { Toolbar } from "./components/Toolbar";
 import { MobileNavigation } from "./components/MobileNavigation";
 import { uiSectionsStore } from "./store/ui-sections";
@@ -24,6 +25,7 @@ import { voirSignalAxis, vueAxis, vueCourbe } from "./lib/vueCourbe";
 import { MarketHeader } from "./components/MarketHeader";
 
 import { HealthPanel } from "./components/HealthPanel";
+import { indicatorMenuUiStore } from "./store/indicator-menu-ui";
 import { themeStore } from "./store/theme";
 import { THEME_LABEL } from "./store/themeCatalog";
 import { settingsUiStore } from "./store/settings-ui";
@@ -62,12 +64,9 @@ import { enregistrerCommandes, paletteStore, type Commande } from "./commands/re
 import { useRaccourcisGlobaux, fullscreenStore } from "./commands/hotkeys";
 import { demarrerAlertesDifferees } from "./alerts/demarrageDiffere";
 import { demarrerMoteurPaper } from "./store/paper";
-import { FloatingWindow } from "./components/FloatingWindow";
-import { Taskbar } from "./components/Taskbar";
-import { SnapOverlay } from "./components/SnapOverlay";
 import { Toasts } from "./components/Toasts";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { WINDOW_REGISTRY, windowManagerStore, type WindowId } from "./store/windowManager";
+import { windowManagerStore } from "./store/windowManager";
 
 // ─────────────────────────── Commandes de disposition multi-chart (Phase 4) ───────────────────────────
 
@@ -130,6 +129,12 @@ enregistrerCommandes([
   ...commandesBacktest,
   ...replayCommands,
   ...commandesGrille,
+  {
+    id: "vue:focus", mnemonique: "FOCUS", libelle: "Mode Focus", categorie: "action",
+    motsCles: ["focus", "plein écran", "graphique", "concentration"],
+    apercu: "Masquer ou retrouver les panneaux et les fenêtres",
+    action: () => fullscreenStore.getState().basculer(),
+  },
   // GLOBE + bandeau ticker.
   ...globeCommands,
   ...tickerCommands,
@@ -143,88 +148,8 @@ enregistrerCommandes([
 
 // ─────────────────────────── Fenêtres lazy (code-splitting) ───────────────────────────
 
-type FenetreComp = ComponentType<Record<string, never>>;
-
-/** Chargeurs dynamiques : un chunk par fenêtre, chargé à la première ouverture. */
-const WINDOW_COMPONENTS: Record<WindowId, LazyExoticComponent<FenetreComp>> = {
-  derivatives: lazy(() =>
-    import("./components/DerivativesWindow").then((m) => ({ default: m.DerivativesWindow })),
-  ),
-  fundingMatrix: lazy(() =>
-    import("./components/FundingMatrixWindow").then((m) => ({ default: m.FundingMatrixWindow })),
-  ),
-  liquidations: lazy(() =>
-    import("./components/LiquidationsWindow").then((m) => ({ default: m.LiquidationsWindow })),
-  ),
-  eco: lazy(() => import("./components/EcoWindow").then((m) => ({ default: m.EcoWindow }))),
-  news: lazy(() => import("./components/NewsWindow").then((m) => ({ default: m.NewsWindow }))),
-  corr: lazy(() => import("./components/CorrWindow").then((m) => ({ default: m.CorrWindow }))),
-  onchain: lazy(() => import("./components/OnchainWindow").then((m) => ({ default: m.OnchainWindow }))),
-  marketMap: lazy(() =>
-    import("./components/MarketMapWindow").then((m) => ({ default: m.MarketMapWindow })),
-  ),
-  portfolio: lazy(() =>
-    import("./components/PortfolioWindow").then((m) => ({ default: m.PortfolioWindow })),
-  ),
-  notes: lazy(() => import("./components/NotesWindow").then((m) => ({ default: m.NotesWindow }))),
-  screener: lazy(() =>
-    import("./components/ScreenerWindow").then((m) => ({ default: m.ScreenerWindow })),
-  ),
-  termStructure: lazy(() =>
-    import("./components/TermStructureWindow").then((m) => ({ default: m.TermStructureWindow })),
-  ),
-  options: lazy(() =>
-    import("./components/OptionsWindow").then((m) => ({ default: m.OptionsWindow })),
-  ),
-  dom: lazy(() => import("./components/DomWindow").then((m) => ({ default: m.DomWindow }))),
-  backtest: lazy(() =>
-    import("./components/BacktestWindow").then((m) => ({ default: m.BacktestWindow })),
-  ),
-  replay: lazy(() => import("./components/ReplayWindow").then((m) => ({ default: m.ReplayWindow }))),
-  macroRates: lazy(() =>
-    import("./components/MacroRatesWindow").then((m) => ({ default: m.MacroRatesWindow })),
-  ),
-  cot: lazy(() => import("./components/CotWindow").then((m) => ({ default: m.CotWindow }))),
-  seasonality: lazy(() =>
-    import("./components/SeasonalityWindow").then((m) => ({ default: m.SeasonalityWindow })),
-  ),
-  vol: lazy(() => import("./components/VolWindow").then((m) => ({ default: m.VolWindow }))),
-  fund: lazy(() => import("./components/FundWindow").then((m) => ({ default: m.FundWindow }))),
-  brief: lazy(() => import("./components/BriefWindow").then((m) => ({ default: m.BriefWindow }))),
-  globe: lazy(() => import("./components/GlobeWindow").then((m) => ({ default: m.GlobeWindow }))),
-  stablecoins: lazy(() =>
-    import("./components/StablecoinsWindow").then((m) => ({ default: m.StablecoinsWindow })),
-  ),
-  squeeze: lazy(() =>
-    import("./components/SqueezeWindow").then((m) => ({ default: m.SqueezeWindow })),
-  ),
-  cbprem: lazy(() =>
-    import("./components/CbpremWindow").then((m) => ({ default: m.CbpremWindow })),
-  ),
-  dist: lazy(() => import("./components/DistWindow").then((m) => ({ default: m.DistWindow }))),
-  netliq: lazy(() =>
-    import("./components/NetliqWindow").then((m) => ({ default: m.NetliqWindow })),
-  ),
-  data: lazy(() => import("./components/DataWindow").then((m) => ({ default: m.DataWindow }))),
-  expy: lazy(() => import("./components/ExpyWindow").then((m) => ({ default: m.ExpyWindow }))),
-  paper: lazy(() => import("./components/PaperWindow").then((m) => ({ default: m.PaperWindow }))),
-  mine: lazy(() => import("./components/MineWindow").then((m) => ({ default: m.MineWindow }))),
-  whales: lazy(() => import("./components/WhalesWindow").then((m) => ({ default: m.WhalesWindow }))),
-  cycle: lazy(() => import("./components/CycleWindow").then((m) => ({ default: m.CycleWindow }))),
-  btcPowerLaw: lazy(() =>
-    import("./components/BtcPowerLawWindow").then((m) => ({ default: m.BtcPowerLawWindow })),
-  ),
-  evts: lazy(() => import("./components/EvtsWindow").then((m) => ({ default: m.EvtsWindow }))),
-  scen: lazy(() => import("./components/ScenWindow").then((m) => ({ default: m.ScenWindow }))),
-  mcap: lazy(() => import("./components/McapWindow").then((m) => ({ default: m.McapWindow }))),
-  sect: lazy(() => import("./components/SectWindow").then((m) => ({ default: m.SectWindow }))),
-};
-
-/** Placeholder discret pendant le chargement du chunk de la fenêtre. */
-function FenetreFallback() {
-  return <div className="p-3 text-xs text-text-dim">Chargement…</div>;
-}
-
+const WindowLayer = lazy(() => import("./WindowLayer"));
+const FocusControls = lazy(() => import("./components/FocusControls"));
 const SettingsPanel = lazy(() => import("./components/SettingsPanel").then(m => ({ default: m.SettingsPanel })));
 // Panneau Alertes de la sidebar : lazy comme les fenêtres (chunk hors budget initial).
 // Le runtime d'alertes est différé lui aussi (`alerts/demarrageDiffere`) : aucun import
@@ -284,7 +209,18 @@ export function App() {
   useEffect(() => { if (paletteOuverte) setPaletteChargee(true); }, [paletteOuverte]);
   const apercuTheme = useStore(themeStore, (s) => s.preview);
   const plein = useStore(fullscreenStore, (s) => s.plein);
+  const fenetresOuvertes = useStore(windowManagerStore, s => Object.values(s.windows).some(w => w.open));
   const chartAreaRef = useRef<HTMLDivElement>(null);
+  const etaitEnFocus = useRef(false);
+  useLayoutEffect(() => {
+    // Laisser la commande WS placer le curseur dans son propre formulaire mobile.
+    if (etaitEnFocus.current && !plein && document.activeElement === document.body &&
+        !rootRef.current?.querySelector(".axiom-toolbar [aria-haspopup=menu][aria-expanded=true]")) {
+      const cible = mobile ? 'button[aria-controls="options-graphe"]' : ".focus-entry";
+      rootRef.current?.querySelector<HTMLButtonElement>(cible)?.focus({ preventScroll: true });
+    }
+    etaitEnFocus.current = plein;
+  }, [plein, mobile]);
   const panneauxMasques = plein || (mobile ? !panneauxOuverts : (sidebarOverride ?? compact));
   const fermerFeuilles = useCallback(() => {
     setPanneauxOuverts(false);
@@ -320,8 +256,16 @@ export function App() {
     if (next.windows !== prev.windows && Object.entries(next.windows).some(([id, w]) => {
       const avant = prev.windows[id];
       return w.open && !w.minimized && (!avant?.open || avant.minimized || avant.z !== w.z);
-    })) fermerFeuilles();
+    })) {
+      fullscreenStore.getState().definir(false);
+      fermerFeuilles();
+    }
   }), [fermerFeuilles]);
+
+  // Révéler l'éditeur demandé depuis le graphe ou une commande en mode Focus.
+  useEffect(() => indicatorMenuUiStore.subscribe(s => {
+    if (s.open) fullscreenStore.getState().definir(false);
+  }), []);
 
   useEffect(() => {
     if (!mobile || reglagesOuverts || paletteOuverte || plein) {
@@ -357,24 +301,26 @@ export function App() {
 
   // Zone de travail des fenêtres flottantes = la zone du graphe (exclut toolbar/barre
   // de dessin/panneau latéral) — mesurée sur ce div, PAS sur window.innerWidth/innerHeight.
+  const mesurer = useCallback(() => {
+    const el = chartAreaRef.current;
+    if (!el || plein) return;
+    const rect = el.getBoundingClientRect();
+    if (mobile) {
+      // Les dimensions du téléphone ne remplacent jamais celles du bureau.
+      const style = rootRef.current?.style;
+      style?.setProperty("--mobile-workspace-x", `${rect.x}px`);
+      style?.setProperty("--mobile-workspace-y", `${rect.y}px`);
+      style?.setProperty("--mobile-workspace-width", `${rect.width}px`);
+      style?.setProperty("--mobile-workspace-height", `${rect.height}px`);
+    } else {
+      windowManagerStore.getState().setWorkspace({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+    }
+  }, [mobile, plein]);
   useLayoutEffect(() => {
     const el = chartAreaRef.current;
-    if (!el) return;
+    // Les dimensions du mode Focus sont temporaires.
+    if (!el || plein) return;
     let minuteur: ReturnType<typeof setTimeout> | undefined;
-    const mesurer = (): void => {
-      const rect = el.getBoundingClientRect();
-      // Le cadrage téléphone est uniquement visuel : setWorkspace reclampe et
-      // persiste les fenêtres desktop, donc ne doit pas recevoir ce petit rectangle.
-      if (mobile) {
-        const style = rootRef.current?.style;
-        style?.setProperty("--mobile-workspace-x", `${rect.x}px`);
-        style?.setProperty("--mobile-workspace-y", `${rect.y}px`);
-        style?.setProperty("--mobile-workspace-width", `${rect.width}px`);
-        style?.setProperty("--mobile-workspace-height", `${rect.height}px`);
-      } else {
-        windowManagerStore.getState().setWorkspace({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
-      }
-    };
     mesurer();
     const observer = new ResizeObserver(() => {
       if (minuteur !== undefined) clearTimeout(minuteur);
@@ -385,7 +331,7 @@ export function App() {
       if (minuteur !== undefined) clearTimeout(minuteur);
       observer.disconnect();
     };
-  }, [mobile, plein]);
+  }, [mesurer, plein]);
 
   return (
     <div ref={rootRef} className={`axiom-app flex h-screen w-full flex-col overflow-hidden bg-bg text-text${mobile ? " axiom-mobile" : ""}`}>
@@ -464,10 +410,14 @@ export function App() {
           <a href={location.pathname}>Retrouver ma session</a>
         </div> : <TickerBand />}
       </footer>}
-      {/* Taskbar des fenêtres ouvertes — DANS LE FLUX (dernier enfant du flex-col) : elle
-          réserve sa hauteur, donc le workspace mesuré par chartAreaRef se rétrécit et l'axe
-          temporel du chart n'est plus masqué. Rien quand aucune fenêtre n'est ouverte. */}
-      <Taskbar onNavigate={fermerFeuilles} feuilleOuverte={mobile && (panneauxOuverts || dessinsOuverts || optionsOuvertes)} />
+      {fenetresOuvertes && (
+        <ErrorBoundary scope="Fenêtres" compact recovery="reload">
+          <Suspense fallback={<span role="status" className="text-xs text-text-dim">Ouverture des fenêtres…</span>}>
+            <WindowLayer masque={plein} mesurer={mesurer} onNavigate={fermerFeuilles}
+              feuilleOuverte={mobile && (panneauxOuverts || dessinsOuverts || optionsOuvertes)} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
       {mobile && !plein && <MobileNavigation panneauxOuverts={panneauxOuverts} dessinsOuverts={dessinsOuverts}
         onNavigate={fermerFeuilles}
         onPanneaux={() => { setPanneauxOuverts((o) => !o); setDessinsOuverts(false); setOptionsOuvertes(false); }}
@@ -476,30 +426,16 @@ export function App() {
           setDessinsOuverts((o) => !o); setPanneauxOuverts(false); setOptionsOuvertes(false);
         }} />}
 
-      {/* Indice discret pour sortir du plein écran (aucune toolbar visible alors). */}
       {plein && (
-        <button type="button" onClick={() => fullscreenStore.getState().definir(false)}
-          className="fixed bottom-3 left-3 z-30 min-h-11 rounded border border-border bg-surface px-3 py-1 text-xs text-text-dim">
-          Quitter le plein écran
-        </button>
+        <div role="group" aria-label="Mode Focus" className="focus-dock">
+          <strong><TerminalIcon name="focus" size={16} /> Focus</strong>
+          <ErrorBoundary scope="Outils du mode Focus" compact recovery="reload">
+            <Suspense fallback={null}><FocusControls /></Suspense>
+          </ErrorBoundary>
+          <button type="button" aria-label="Quitter le mode Focus" title="Quitter le plein écran (Échap)"
+            onClick={() => fullscreenStore.getState().definir(false)}>Quitter <kbd>Échap</kbd></button>
+        </div>
       )}
-
-      {/* Fenêtres Bloomberg : chunk chargé à la première ouverture. Sur mobile,
-          les fenêtres réduites restent montées pour conserver leurs brouillons. */}
-      {WINDOW_REGISTRY.map((entry) => {
-        const Contenu = WINDOW_COMPONENTS[entry.id];
-        if (!Contenu) return null;
-        return (
-          <FloatingWindow key={entry.id} id={entry.id} title={entry.title} mnemonic={entry.mnemonic}>
-            <ErrorBoundary scope={entry.title} compact recovery="reload">
-              <Suspense fallback={<FenetreFallback />}>
-                <Contenu />
-              </Suspense>
-            </ErrorBoundary>
-          </FloatingWindow>
-        );
-      })}
-      <SnapOverlay />
       <Suspense fallback={null}>{(reglagesOuverts || reglagesCharges) && <SettingsPanel />}</Suspense>
       <Suspense fallback={null}>{(paletteOuverte || paletteChargee) && <CommandPalette />}</Suspense>
       {/* Premier lancement : 3 étapes (masqué si completed ; ⌘K ONBOARD pour rejouer). */}

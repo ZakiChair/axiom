@@ -43,26 +43,8 @@ import {
 } from "../lib/navigationClavier";
 import { paletteStore, CATEGORIE_LABEL_LONG, type Commande, type CategorieCommande } from "./registry";
 
-// ─────────────────────────── Store plein écran ───────────────────────────
-
-export interface FullscreenState {
-  /** true = chart plein écran (sidebar + toolbars masquées). */
-  plein: boolean;
-  /** Bascule le plein écran. */
-  basculer: () => void;
-  /** Force un état plein écran. */
-  definir: (plein: boolean) => void;
-}
-
-/**
- * Store « plein écran » — VANILLA (hors render-loop). Éphémère : NON persisté.
- * Lu par App.tsx pour masquer la sidebar et les barres d'outils.
- */
-export const fullscreenStore = createStore<FullscreenState>((set, get) => ({
-  plein: false,
-  basculer: () => set({ plein: !get().plein }),
-  definir: (plein) => set({ plein }),
-}));
+import { fullscreenStore } from "../store/fullscreen";
+export { fullscreenStore, type FullscreenState } from "../store/fullscreen";
 
 // ─────────────────────────── Store historique de symboles ───────────────────────────
 
@@ -113,7 +95,7 @@ export const RACCOURCIS_AIDE: { touche: string; description: string }[] = [
   { touche: "V", description: "Profil de volume (activer / désactiver)" },
   { touche: "R", description: "Revenus on-chain (activer / désactiver)" },
   { touche: "L", description: "Heatmap liquidations (activer / désactiver)" },
-  { touche: "F", description: "Plein écran du graphe" },
+  { touche: "F", description: "Plein écran du graphe · mode Focus" },
   { touche: "T", description: "Thème suivant" },
   { touche: "Échap", description: "Quitter le plein écran, sinon réduire la fenêtre au premier plan" },
   // Gestes de FENÊTRE — aucun n'était documenté, et la moitié n'existait que si on
@@ -277,7 +259,7 @@ export function gererRaccourciGlobal(e: KeyboardEvent): void {
   if (e.altKey && !e.metaKey && !e.ctrlKey) {
     const zone = ANCRAGE_PAR_TOUCHE[e.key];
     if (zone !== undefined) {
-      windowManagerStore.getState().ancrerFocalisee(zone);
+      if (!fullscreenStore.getState().plein) windowManagerStore.getState().ancrerFocalisee(zone);
       e.preventDefault();
     }
     return; // ⌥ + autre touche : laissé au navigateur/OS
@@ -310,7 +292,7 @@ export function gererRaccourciGlobal(e: KeyboardEvent): void {
   // Rotation du focus entre fenêtres ouvertes — par CODE physique (la touche sous
   // « ² » d'un AZERTY), comme les timeframes : indépendant de la disposition.
   if (e.code === "Backquote" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-    windowManagerStore.getState().cycleFocus();
+    if (!fullscreenStore.getState().plein) windowManagerStore.getState().cycleFocus();
     e.preventDefault();
     return;
   }
@@ -350,6 +332,11 @@ export function gererRaccourciGlobal(e: KeyboardEvent): void {
 
   // « / » : focus sur la recherche de paires (input de la Toolbar).
   if (e.key === "/") {
+    if (fullscreenStore.getState().plein) {
+      paletteStore.getState().ouvrir();
+      e.preventDefault();
+      return;
+    }
     const input = document.querySelector<HTMLInputElement>(
       'input[aria-label="Rechercher une paire"]'
     );
@@ -405,7 +392,7 @@ export function gererRaccourciGlobal(e: KeyboardEvent): void {
       break;
     }
     case "f":
-      fullscreenStore.getState().basculer();
+      if (!e.repeat) fullscreenStore.getState().basculer();
       break;
     case "t": {
       const { theme, setTheme } = themeStore.getState();

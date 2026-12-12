@@ -1,6 +1,6 @@
 /** Liaison atomique source + symbole entre les slots de la grille multi-chart. */
 import { supportedTimeframesFor, timeframeProche } from "../data/adapters";
-import { chartLayoutStore, linkedTargets } from "./chart-layout";
+import { chartLayoutStore, linkedTargets, restaurationGrille } from "./chart-layout";
 import {
   marketIdentity,
   marketStore,
@@ -37,7 +37,7 @@ function linkedIdentity(current: MarketIdentity, source: MarketIdentity): Market
  */
 export function propagerMarche(sourceSlot: number, source: MarketIdentity): void {
   const { linked, layout } = chartLayoutStore.getState();
-  if (!linked || source.symbol.trim().length === 0) return;
+  if (restaurationGrille || !linked || source.symbol.trim().length === 0) return;
   for (const targetSlot of linkedTargets(sourceSlot, layout)) {
     if (targetSlot === 0) {
       const master = marketStore.getState();

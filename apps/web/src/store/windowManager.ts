@@ -16,6 +16,7 @@
  * `Date.now()`.
  */
 import { createStore } from "zustand/vanilla";
+import { fullscreenStore } from "./fullscreen";
 import { COMPARE_PALETTE } from "./compare";
 
 /** Palette des groupes liés — réutilise la palette de comparaison multi-symboles
@@ -592,6 +593,7 @@ export const windowManagerStore = createStore<WindowManagerState>((set, get) => 
   workspace: { x: 0, y: 0, width: 1920, height: 1080 },
 
   openWindow: (id) => {
+    if (fullscreenStore.getState().plein) fullscreenStore.getState().definir(false);
     // Marque la fenêtre comme vue : son badge « nouveau » (menu Fonctions) disparaît.
     marquerVue(id);
     const state = get();
@@ -652,6 +654,8 @@ export const windowManagerStore = createStore<WindowManagerState>((set, get) => 
   },
 
   toggleWindow: (id) => {
+    // Une fenêtre cachée par Focus doit réapparaître sans fermer son brouillon.
+    if (fullscreenStore.getState().plein) return get().openWindow(id);
     const state = get();
     const w = state.windows[id];
     // Une fenêtre minimisée se RESTAURE (⌘K la faisait disparaître — revue v2).

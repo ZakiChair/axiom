@@ -13,6 +13,7 @@ import { createStore } from "zustand/vanilla";
 import { vueCourbe } from "../lib/vueCourbe";
 
 import { THEMES, type ThemeId } from "./themeCatalog";
+import { appliquerPalette, clePalette, lirePalette, type Palette } from "./themePalette";
 export { THEMES, type ThemeId } from "./themeCatalog";
 
 /** Clé localStorage dédiée au thème. */
@@ -39,6 +40,7 @@ function readPersisted(): ThemeId {
 /** Pose l'attribut [data-theme] sur <html> : sélectionne le jeu de variables CSS. */
 function applyTheme(theme: ThemeId): void {
   document.documentElement.setAttribute("data-theme", theme);
+  appliquerPalette(lirePalette(theme));
 }
 
 export interface ThemeState {
@@ -79,3 +81,15 @@ export const themeStore = createStore<ThemeState>((set) => ({
 
 // Boot : pose l'attribut dès l'import du module (avant le premier rendu de main.tsx).
 applyTheme(themeStore.getState().theme);
+
+/** Réveille les rendus canvas sans changer l'identifiant, l'URL ni la préférence. */
+export function afficherCouleurs(palette: Partial<Palette>) {
+  appliquerPalette(palette);
+  themeStore.setState({});
+}
+
+// Les fenêtres partagent le stockage local. Ne jamais diffuser les aperçus en cours d'édition.
+if (!vueCourbe) window.addEventListener("storage", ({ key }) => {
+  const { theme } = themeStore.getState();
+  if (key === clePalette(theme) || key === null) afficherCouleurs(lirePalette(theme));
+});

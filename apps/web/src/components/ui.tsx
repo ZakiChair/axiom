@@ -249,6 +249,7 @@ export function classesPanneauMenu(align: "left" | "right", direction: "bas" | "
  * passe par un render-prop recevant `fermer`, à appeler après une sélection.
  */
 export function MenuDeroulant({
+  controle,
   declencheur,
   titre,
   ariaLabel,
@@ -259,6 +260,8 @@ export function MenuDeroulant({
   direction = "bas",
   children,
 }: {
+  /** Facultatif quand la palette pilote aussi ce menu. */
+  controle?: [boolean, (ouvert: boolean) => void];
   /** Contenu du bouton déclencheur (libellé) — le chevron ▾ est ajouté par la primitive. */
   declencheur: ReactNode;
   /** Infobulle (attribut `title`) du bouton déclencheur. */
@@ -277,7 +280,8 @@ export function MenuDeroulant({
   direction?: "bas" | "haut";
   children: (fermer: () => void) => ReactNode;
 }) {
-  const [ouvert, setOuvert] = useState(false);
+  const local = useState(false);
+  const [ouvert, setOuvert] = controle ?? local;
   const wrapperRef = useRef<HTMLDivElement>(null);
   const declencheurRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -347,7 +351,7 @@ export function MenuDeroulant({
       <button
         type="button"
         ref={declencheurRef}
-        onClick={() => setOuvert((o) => !o)}
+        onClick={() => setOuvert(!ouvert)}
         aria-haspopup="menu"
         aria-expanded={ouvert}
         aria-label={ariaLabel}

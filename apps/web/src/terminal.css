@@ -162,7 +162,7 @@
 .axiom-onboarding .axiom-onboarding-dialog h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.03em; }
 .axiom-onboarding-dialog > header, .axiom-onboarding-dialog > div.space-y-3 { padding: 20px 24px; }
 .axiom-onboarding-dialog > div.space-y-3 { font-size: 14px; }
-@media (max-width: 1440px) {
+@media (max-width: 1559px) {
   .terminal-tools { gap: 1px; }
   .terminal-intervals { gap: 0; }
   .terminal-tools .terminal-intervals > button { padding: 0 6px; }
@@ -170,7 +170,7 @@
   .terminal-presets button { padding-inline: 5px; }
   .axiom-toolbar > .axiom-pair-search > div:first-child > input { width: 152px; }
 }
-@media (max-width: 1239px) {
+@media (max-width: 1269px) {
   .terminal-presets { display: none; }
   .terminal-intervals button:nth-child(n+6) { display: none; }
   .terminal-intervals .interval-select { display: block; }
@@ -193,7 +193,8 @@
 @media (max-width: 900px) {
   .terminal-tools .terminal-intervals > button { display: none; }
   .terminal-brand { display: none; }
-  .terminal-tools { gap: 0; }
+  .terminal-tools { gap: 0; padding-inline: 3px; }
+  .terminal-tools > button, .terminal-tools > div > button, .terminal-nav > div > button { padding-inline: 3px; }
   .terminal-tools > div.w-px { display: none; }
   .terminal-tool > div > button, .terminal-tool > div > div > button { padding-inline: 4px; }
 }
@@ -253,10 +254,10 @@
 .chart-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .terminal-tools .chart-actions > button { padding-inline: 7px; }
 .terminal-tools .chart-actions > button span { display: none; }
-@media (min-width: 1470px) {
+@media (min-width: 1560px) {
   .terminal-tools .chart-actions > button:first-child span { display: inline; }
 }
-@media (min-width: 1240px) and (max-width: 1349px) {
+@media (min-width: 1270px) and (max-width: 1349px) {
   .terminal-tools .terminal-intervals > button { padding-inline: 5px; }
   .terminal-tool > svg { display: none; }
   .terminal-tool > div > button, .terminal-tool > div > div > button { padding-inline: 6px; }
@@ -294,7 +295,7 @@
 .terminal-preview a:hover { text-decoration: underline; }
 .axiom-mobile .terminal-preview { margin: 0; }
 .axiom-mobile .terminal-preview .theme-save { min-height: 38px; margin-block: 3px; }
-@media (min-width: 1200px) and (max-width: 1239px), (min-width: 1295px) and (max-width: 1349px) {
+@media (min-width: 1200px) and (max-width: 1269px), (min-width: 1320px) and (max-width: 1349px) {
   .terminal-tools .chart-actions > button:first-child span { display: inline; }
 }
 
@@ -327,3 +328,62 @@
 .chart-history figcaption { color: var(--ui-amber); font-size: 12px; margin-bottom: 12px; font-weight: 550; }
 .chart-history strong { font-size: 18px; color: var(--text); }
 .chart-history svg { width: 100%; margin: 4px 0; }
+
+/* Hauteur stable, y compris au repli. Ni les volumes ni l'axe du temps ne sont recouverts. */
+.focus-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex: none;
+  gap: 8px;
+  padding: 5px 10px max(5px, env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  font: 540 12px/1.25 Inter, system-ui, sans-serif;
+  white-space: nowrap;
+}
+.focus-dock > div, .focus-dock strong, #focus-outils, .focus-dock button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.focus-dock strong { position: absolute; left: 18px; color: var(--accent); font-weight: 620; }
+.focus-dock > button { position: absolute; right: 10px; color: var(--text-dim); }
+.focus-dock kbd {
+  font: 500 11px/1.5 Inter, system-ui, sans-serif;
+  padding-inline: 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.focus-dock button, .focus-dock select {
+  justify-content: center;
+  min-height: 32px;
+  padding-inline: 10px;
+  border-radius: 7px;
+}
+.focus-dock select { background-color: var(--bg); padding: 0 5px; cursor: pointer; }
+.focus-dock button:hover { background: var(--hover); color: var(--text); }
+.focus-dock button[aria-expanded=true], .focus-dock button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--selection);
+}
+@media (max-width: 850px), (pointer: coarse) {
+  .focus-dock { padding: 2px 4px max(2px, env(safe-area-inset-bottom)); justify-content: space-between; gap: 2px; }
+  .focus-dock button, .focus-dock select { min-height: 44px; min-width: 44px; padding-inline: 4px; }
+  .focus-dock strong, .focus-dock > button { position: static; }
+  .focus-dock strong { padding-inline: 8px; }
+  .focus-dock kbd, .focus-dock .chart-actions span { display: none; }
+  .focus-dock select { font-size: 16px; }
+  .focus-dock .chart-actions { display: flex; width: auto; gap: 0; }
+  .focus-dock > div, #focus-outils { gap: 2px; }
+}
+@media (max-width: 600px) {
+  .focus-dock:has(#focus-outils) strong,
+  .focus-dock button[aria-expanded=true] span { display: none; }
+  .focus-dock:has(#focus-outils) > div { flex: 1; }
+  #focus-outils { flex: 1; justify-content: space-evenly; }
+}
+@media (max-width: 379px) {
+  #focus-outils > button { display: none; }
+}

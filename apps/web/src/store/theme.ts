@@ -10,6 +10,7 @@
  * « dark -> thème persisté » au rechargement.
  */
 import { createStore } from "zustand/vanilla";
+import { vueCourbe } from "../lib/vueCourbe";
 
 import { THEMES, type ThemeId } from "./themeCatalog";
 export { THEMES, type ThemeId } from "./themeCatalog";
@@ -42,20 +43,37 @@ function applyTheme(theme: ThemeId): void {
 
 export interface ThemeState {
   theme: ThemeId;
+  previousTheme?: ThemeId;
+  preview?: ThemeId;
   /** Change le thème : applique l'attribut, persiste, notifie les abonnés. */
   setTheme: (theme: ThemeId) => void;
 }
 
+// L'ouverture d'un lien d'aperçu ne modifie ni les préférences ni les autres fenêtres.
+const apercu = vueCourbe ? new URL(location.href) : null;
+const propose = apercu?.searchParams.get("theme");
+const preview = isThemeId(propose) ? propose : undefined;
+const enregistre = readPersisted();
 export const themeStore = createStore<ThemeState>((set) => ({
-  theme: readPersisted(),
+  theme: preview ?? enregistre,
+  preview,
+  previousTheme: preview && preview !== enregistre ? enregistre : undefined,
   setTheme: (theme) => {
     applyTheme(theme); // d'abord le DOM : les abonnés (Chart) relisent des tokens à jour.
     try {
       localStorage.setItem(STORAGE_KEY, theme);
     } catch {
-      /* persistance best-effort */
+      /* Le thème reste actif dans cette fenêtre si le stockage est désactivé. */
     }
-    set({ theme });
+    try {
+      if (apercu?.searchParams.has("theme")) {
+        apercu.searchParams.delete("theme");
+        history.replaceState(history.state, "", apercu);
+      }
+    } catch {
+      /* Le navigateur peut interdire le remplacement de l’URL. */
+    }
+    set(s => ({ theme, preview: undefined, previousTheme: theme === s.theme ? s.previousTheme : s.theme }));
   },
 }));
 

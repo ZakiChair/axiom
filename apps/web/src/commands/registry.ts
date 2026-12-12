@@ -303,6 +303,9 @@ export function rechercher(registre: readonly Commande[], requete: string): Comm
     // Bonus fort quand le mnémonique COMMENCE par la requête (frappe Bloomberg directe).
     if (cmd.mnemonique !== undefined && normaliserRecherche(cmd.mnemonique).startsWith(normaliserRecherche(q))) {
       meilleur = (meilleur ?? 0) + 30;
+    } else if (cmd.categorie === "theme" && cmd.motsCles.includes(q.toLowerCase())) {
+      // À égalité, le nom exact du thème prime sur une simple mention (« Bloomberg » dans TICKER).
+      meilleur = (meilleur ?? 0) + 1;
     }
     if (meilleur !== null) notes.push({ cmd, note: meilleur });
   }
@@ -388,12 +391,15 @@ export function construireRegistre(): Commande[] {
 
   // — Thèmes —
   for (const id of THEMES) {
+    // Une commande en plusieurs mots sans mot-clé exact serait interprétée
+    // comme une navigation vers le symbole THEME à la validation par Entrée.
+    const noms = [...new Set([id, THEME_LABEL[id].toLowerCase()])];
     commandes.push({
       id: `theme:${id}`,
       mnemonique: `THEME ${id.toUpperCase()}`,
       libelle: `Thème ${THEME_LABEL[id]}`,
       categorie: "theme",
-      motsCles: ["theme", "apparence", id, THEME_LABEL[id]],
+      motsCles: ["theme", "apparence", ...noms.flatMap((nom) => [nom, `theme ${nom}`, `thème ${nom}`])],
       apercu: `Applique le thème ${THEME_LABEL[id]}`,
       action: () => themeStore.getState().setTheme(id),
     });

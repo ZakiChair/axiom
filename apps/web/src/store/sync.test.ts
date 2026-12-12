@@ -15,6 +15,7 @@ vi.mock("./theme", async () => ({
 
 import { demarrerSyncFenetres, interpretMessage } from "./sync";
 import { marketStore } from "./market";
+import { THEMES } from "./themeCatalog";
 
 const ME = "win-me";
 const OTHER = "win-other";
@@ -65,7 +66,7 @@ describe("interpretMessage", () => {
     },
   );
 
-  it.each(["matrix", "brume", "ocean", "ambre"])("accepte le thème %s d'une autre fenêtre", (theme) => {
+  it.each(THEMES)("accepte le thème %s d'une autre fenêtre", (theme) => {
     expect(interpretMessage({ kind: "theme", sender: OTHER, theme }, ME)).toEqual({
       kind: "theme",
       sender: OTHER,

@@ -45,6 +45,7 @@ import {
   type NavCommande,
 } from "./registry";
 import { marketStore } from "../store/market";
+import { THEMES, THEME_LABEL } from "../store/themeCatalog";
 import { indicatorsStore } from "../store/indicators";
 import { indicatorMenuUiStore } from "../store/indicator-menu-ui";
 import { macroRatesViewStore } from "../store/macroRatesView";
@@ -419,11 +420,19 @@ describe("construireRegistre — commandes attendues présentes", () => {
     }
   });
 
-  it("expose les 11 timeframes et les 8 thèmes avec leurs noms lisibles", () => {
+  it("expose les 11 timeframes et l’ensemble des thèmes dans l’ordre du sélecteur", () => {
     expect(registre.filter((c) => c.categorie === "timeframe")).toHaveLength(11);
     const themes = registre.filter((c) => c.categorie === "theme");
-    expect(themes).toHaveLength(8);
-    expect(themes.map((c) => c.libelle)).toEqual(expect.arrayContaining(["Thème Brume", "Thème Océan", "Thème Ambre"]));
+    expect(themes.map((c) => c.libelle)).toEqual(THEMES.map((id) => `Thème ${THEME_LABEL[id]}`));
+  });
+
+  it.each(THEMES)("trouve le thème %s par son nom, son identifiant et sa commande complète", (id) => {
+    const libelle = THEME_LABEL[id];
+    // Inclure les commandes greffées par l’application (ex. TICKER cite Bloomberg).
+    const complet = [...registre, ...Object.values(SOURCES_GREFFEES).flat()];
+    for (const q of [libelle, id, `THEME ${id}`, `Thème ${libelle}`]) {
+      expect(rechercher(complet, q)[0]?.id, q).toBe(`theme:${id}`);
+    }
   });
 
   it("MACRO demande le tableau économique même après une courbe de taux", async () => {

@@ -88,7 +88,10 @@ export function devraitAvoirNavProeminent(
  * plus la commande de navigation synthétisée. PURE (extraite du useMemo pour être
  * testable avec le registre RÉEL — pas de jsdom dans apps/web).
  */
-export function construireItemsRecherche(q: string, registre: readonly Commande[]): Item[] {
+export function construireItemsRecherche(requete: string, registre: readonly Commande[]): Item[] {
+  // La recherche et la priorité de navigation doivent lire la même commande,
+  // même après un collage contenant des espaces multiples ou insécables.
+  const q = requete.trim().replace(/\s+/g, " ");
   const base: Item[] = rechercher(registre, q).map((cmd) => ({ cmd, texte: "" }));
   const nav = parseNavigation(q);
   if (nav === null) return base;

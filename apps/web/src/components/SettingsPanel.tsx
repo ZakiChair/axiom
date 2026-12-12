@@ -752,10 +752,7 @@ export function SettingsPanel() {
 
           {/* --- Apparence --- */}
           <h3 id="reglages-apparence" tabIndex={-1}>Apparence</h3>
-          <div className="mt-3 flex items-center justify-between rounded-md border border-border bg-bg px-3 py-2.5">
-            <span className="text-sm text-text">Thème</span>
-            <ThemeSwitcher />
-          </div>
+          <ThemeSwitcher />
 
           {/* --- Indicateurs croisés (symbole de référence) --- */}
           <RefSymbolSection />

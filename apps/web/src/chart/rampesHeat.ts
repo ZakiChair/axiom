@@ -11,6 +11,7 @@
  * contrôleur depuis `ChartInstance` n'existe plus (chargement à la première activation).
  * Comportement INCHANGÉ : le code est déplacé verbatim.
  */
+import { themeClair } from "../store/themeCatalog";
 import { couleurViridis, VIRIDIS } from "./liquidationMarkers";
 
 /**
@@ -101,14 +102,7 @@ export const RAMPE_HL_AMBRE_INVERSEE: ReadonlyArray<readonly [number, number, nu
   ...RAMPE_HL_AMBRE,
 ].reverse();
 
-/**
- * Arrêts RVB (5 crans comme VIRIDIS) de la rampe de couleur ESTHÉTIQUE du thème actif — c'est
- * un choix par thème, PAS un réglage utilisateur : `bloomberg` → noir→ambre, `matrix` →
- * noir→vert néon, `dark`/`aurora` → viridis direct, `cute` (et tout thème à FOND CLAIR) →
- * viridis inversé (contraste rétabli). Thème inconnu → repli sur la logique fond : inversé si
- * `fondClair`, viridis direct sinon. Lue 1×/frame par le contrôleur ; interpolée par
- * `couleurRampeArrets`. PURE.
- */
+/** Les cellules et leur légende partagent la rampe du thème, inversée sur fond clair. */
 export function rampePourTheme(
   theme: string,
   fondClair: boolean,
@@ -116,10 +110,7 @@ export function rampePourTheme(
   if (theme === "bloomberg") return RAMPE_BLOOMBERG;
   if (theme === "matrix") return RAMPE_MATRIX;
   if (theme === "dark" || theme === "aurora" || theme === "ocean" || theme === "ambre") return VIRIDIS;
-  // Thèmes à fond clair : viridis inversé (comportement historique de couleurRampe).
-  if (theme === "cute" || theme === "brume" || fondClair) return VIRIDIS_INVERSE;
-  // Thème sombre inconnu : repli viridis direct.
-  return VIRIDIS;
+  return themeClair(theme) || fondClair ? VIRIDIS_INVERSE : VIRIDIS;
 }
 
 /**

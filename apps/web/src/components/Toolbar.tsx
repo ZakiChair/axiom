@@ -189,7 +189,6 @@ const RC_ORDERFLOW = raccourciPour("Orderflow");
 const RC_PROFIL_VOL = raccourciPour("Profil Vol");
 const RC_LIQ = raccourciPour("Liq");
 const RC_REVENUS = raccourciPour("Revenus");
-const RC_THEME = raccourciPour("Thème");
 
 // Greffe les commandes Workspaces / sauvegarde dans la palette (⌘K). Enregistrement à
 // l'IMPORT (avant le premier rendu de la palette) via le point d'extension du registre.
@@ -878,7 +877,7 @@ export function Toolbar({ marketHeaderRef, sidebarVisible, onToggleSidebar, opti
       {mobile && <WorkspaceMenu />}
       <MenuDeroulant declencheur={<><TerminalIcon name="more" />{mobile && "Affichage et études"}</>}
         chevron={false} titre="Affichage et études" ariaLabel="Affichage et études" align="right"
-        classePanneau="terminal-more w-80">
+        classePanneau="terminal-more">
         {() => <>
           <div className="terminal-caption">Affichage</div>
       {/* Échelle de l'axe prix : linéaire / logarithmique / pourcentage. */}
@@ -897,7 +896,6 @@ export function Toolbar({ marketHeaderRef, sidebarVisible, onToggleSidebar, opti
       {/* Disposition de la grille multi-chart (1 / 2h / 2v / 4) — synchronisé avec ChartGrid. */}
       <LayoutSwitcher />
 
-          <div className="terminal-caption" title={avecRaccourci("Thème suivant", RC_THEME)}>Thème</div>
           <ErrorBoundary scope="Thèmes" compact recovery="reload">
             <Suspense fallback={null}><Themes /></Suspense>
           </ErrorBoundary>

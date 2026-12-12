@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { THEMES, THEME_LABEL } from "../src/store/themeCatalog";
 import { bouchonnerReseau } from "./helpers/reseau-bouchonne";
 
 test.beforeEach(async ({ page }) => {
@@ -6,6 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem("axiom:onboarding:v1", JSON.stringify({ completed: true, step: 0 })));
   await page.goto("/");
+  await expect(page.locator(".axiom-toolbar")).toBeVisible();
 });
 
 test("Fonctions filtre les familles et les accents, puis permet de sélectionner au clavier", async ({ page }) => {
@@ -55,7 +57,11 @@ test("le filtre de la palette isole les thèmes et le retour à la recherche con
   const champ = palette.getByRole("textbox", { name: "Saisie de commande" });
   await palette.getByRole("button", { name: "Thèmes", exact: true }).click();
   await expect(champ).toBeFocused();
-  await expect(palette.getByRole("option")).toHaveCount(8);
+  const options = palette.getByRole("option");
+  await expect(options).toHaveCount(THEMES.length);
+  for (let i = 1; i < THEMES.length; i++) await champ.press("ArrowDown");
+  await expect(options.last()).toHaveAttribute("aria-selected", "true");
+  await expect(options.last()).toBeInViewport();
   await champ.fill("Ocean");
   await expect(palette.getByRole("option").first()).toHaveText(/Océan/);
   await palette.getByRole("button", { name: "Aide des raccourcis" }).click();
@@ -66,6 +72,40 @@ test("le filtre de la palette isole les thèmes et le retour à la recherche con
   await expect(page.locator("html")).toHaveAttribute("data-theme", "ocean");
   await page.keyboard.press("Control+k");
   await expect(palette.getByRole("button", { name: "Récentes" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("la recherche globale trouve chaque thème et Entrée sur THEME MOCHA laisse le marché intact", async ({ page }) => {
+  await page.keyboard.press("Control+k");
+  const champ = page.getByRole("textbox", { name: "Saisie de commande" });
+  const selection = page.getByRole("option", { selected: true });
+  for (const id of THEMES) {
+    await champ.fill(THEME_LABEL[id]);
+    await expect(selection).toContainText(`Thème ${THEME_LABEL[id]}`);
+  }
+  const symbole = page.locator(".terminal-symbol strong");
+  const avant = await symbole.innerText();
+  for (const saisie of ["THEME MOCHA", "THEME  MOCHA"]) {
+    await champ.fill(saisie);
+    await expect(selection).toContainText("Thème Mocha");
+  }
+  await champ.press("Enter");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "mocha");
+  expect(await symbole.innerText()).toBe(avant);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "mocha");
+});
+
+test("T parcourt le catalogue dans l'ordre, y compris le retour au début, et synchronise une autre fenêtre", async ({ page, context }) => {
+  const autre = await context.newPage();
+  await bouchonnerReseau(autre);
+  await autre.goto("/");
+  await expect(autre.locator(".axiom-toolbar")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", THEMES[0]!);
+  for (const id of [...THEMES.slice(1), THEMES[0]!]) {
+    await page.keyboard.press("t");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", id);
+    await expect(autre.locator("html")).toHaveAttribute("data-theme", id);
+  }
 });
 
 test("recherche et raccourcis du catalogue des indicateurs", async ({ page }) => {

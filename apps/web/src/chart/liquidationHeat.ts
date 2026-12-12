@@ -46,6 +46,7 @@ import { basePerp, COTATIONS_USD as COTATIONS_DOLLAR_SYMBOL, splitSymbol } from 
 import type { Commande } from "../commands/registry";
 import { marketStore } from "../store/market";
 import { themeStore } from "../store/theme";
+import { themeClair } from "../store/themeCatalog";
 import { orderflowStore } from "../store/orderflow";
 import { volumeProfileStore } from "../store/volumeProfile";
 import { formatDateHeure, formatHeureMinute, formatPrice, formatUsd } from "../lib/format";
@@ -989,9 +990,17 @@ const MAX_LIGNES_LISSAGE = 4096;
  * réelle (garde-fou « estimation ≠ donnée » — sur bloomberg la rampe est ambre,
  * l'orange y était indiscernable ; revue v2, H7).
  */
-export function teinteEstPourTheme(theme: string): readonly [number, number, number] {
+export function teinteEstPourTheme(
+  theme: string,
+  ambre = "",
+  texte = "",
+): readonly [number, number, number] {
   if (theme === "bloomberg") return [96, 165, 250]; // bleu clair vs rampe ambre
-  if (theme === "brume") return [147, 81, 0]; // --ui-amber de Brume, lisible sur blanc
+  // En Contraste, l'orange désigne déjà une baisse de prix.
+  if (theme === "contraste") return parseCssColor(texte) ?? [255, 255, 255];
+  // L'ambre des thèmes clairs est assez sombre pour les étiquettes EST.
+  // Cute emploie du rose pour ce jeton et garde sa teinte historique.
+  if (themeClair(theme) && theme !== "cute") return parseCssColor(ambre) ?? [147, 81, 0];
   return [245, 158, 11]; // orange vs viridis / rampe verte matrix
 }
 /** Poids min (fraction du max) pour tracer un niveau ESTIMÉ + plafond de niveaux tracés.
@@ -1459,19 +1468,21 @@ export class LiquidationHeatController {
     // repli fond clair/sombre via `--bg` pour un thème inconnu (cf. rampePourTheme).
     const up = lireTokenCanvas("--up", "#10b981");
     const down = lireTokenCanvas("--down", "#ef4444");
-    const fondClair = estFondClair(lireTokenCanvas("--bg", ""));
+    const text = lireTokenCanvas("--text", "#e5e7eb");
+    const theme = themeStore.getState().theme;
+    const fondClair = themeClair(theme) || estFondClair(lireTokenCanvas("--bg", ""));
     const tokens: Tokens = {
       textDim: lireTokenCanvas("--text-dim", "#9ca3af"),
       up,
       down,
-      text: lireTokenCanvas("--text", "#e5e7eb"),
+      text,
       surface: lireTokenCanvas("--surface", "#171717"),
       border: lireTokenCanvas("--border", "#262626"),
-      rampe: rampePourTheme(themeStore.getState().theme, fondClair),
+      rampe: rampePourTheme(theme, fondClair),
       // Parse UNE fois par frame (le mode dominance compose un rgba PAR cellule).
       upRgb: parseCssColor(up) ?? UP_RGB_FALLBACK,
       downRgb: parseCssColor(down) ?? DOWN_RGB_FALLBACK,
-      estRgb: teinteEstPourTheme(themeStore.getState().theme),
+      estRgb: teinteEstPourTheme(theme, fondClair ? lireTokenCanvas("--ui-amber", "") : "", text),
       rampeHl: fondClair ? RAMPE_HL_AMBRE_INVERSEE : RAMPE_HL_AMBRE,
     };
 

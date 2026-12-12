@@ -126,7 +126,7 @@ const TETE_RETOURNEMENT = "AXIS ↺ signal précoce non mesuré — lecture indi
 const sens = (a: number, b: number): number => Math.sign(a - b) + 0;
 
 describe("stratAxis — contrat", () => {
-  it("strategy/overlay enregistrée, dix-sept inputs bornés, quatre sorties dont deux masquées, spec enregistrée hors fabrique", () => {
+  it("strategy/overlay enregistrée, dix-huit inputs bornés, quatre sorties dont deux masquées, spec enregistrée hors fabrique", () => {
     expect(getIndicator("stratAxis")).toBe(stratAxis);
     expect(stratAxis.name).toBe("AXIS");
     expect(stratAxis.category).toBe("strategy");
@@ -149,15 +149,16 @@ describe("stratAxis — contrat", () => {
       ["stopAtr", 0, 0, 20],
       ["adxEntree", 0, 0, 100],
       ["regimeBtc", REGIME_TESTE, 0, 1000],
+      ["repliConfirme", false, undefined, undefined],
     ]);
     expect(stratAxis.inputs.find((i) => i.key === "filtreFlux")?.type).toBe("boolean");
     // Stop suiveur (v3) : défaut 0 après le verdict DÉFAVORABLE du 8 octobre 2026 (v2 exacte).
-    expect(stratAxis.inputs.at(-3)).toEqual({ key: "stopAtr", name: "Stop suiveur (× ATR 14, 0 = sans)", type: "number", default: 0, min: 0, max: 20 });
+    expect(stratAxis.inputs.at(-4)).toEqual({ key: "stopAtr", name: "Stop suiveur (× ATR 14, 0 = sans)", type: "number", default: 0, min: 0, max: 20 });
     // Filtre ADX à l'entrée (v4) : défaut 0 après le verdict DÉFAVORABLE du 9 octobre 2026.
-    expect(stratAxis.inputs.at(-2)).toEqual({ key: "adxEntree", name: "Achat si ADX 14 ≥ (0 = sans)", type: "number", default: 0, min: 0, max: 100 });
+    expect(stratAxis.inputs.at(-3)).toEqual({ key: "adxEntree", name: "Achat si ADX 14 ≥ (0 = sans)", type: "number", default: 0, min: 0, max: 100 });
     // Garde-fou de régime BTC (v5) : le réglage mesuré (EMA 100 de la référence) est devenu
     // le défaut après le verdict FAVORABLE du 10 octobre 2026 (scripts/axis/rapport-v5-2026-10-10.md).
-    expect(stratAxis.inputs.at(-1)).toEqual({ key: "regimeBtc", name: "Garde-fou de régime : référence > EMA (bougies, 0 = sans)", type: "number", default: REGIME_TESTE, min: 0, max: 1000 });
+    expect(stratAxis.inputs.at(-2)).toEqual({ key: "regimeBtc", name: "Garde-fou de régime : référence > EMA (bougies, 0 = sans)", type: "number", default: REGIME_TESTE, min: 0, max: 1000 });
     expect(ADX_ENTREE_PERIODE).toBe(14);
     expect(ADX_ENTREE_TESTE).toBe(25);
     expect(REGIME_TESTE).toBe(100);

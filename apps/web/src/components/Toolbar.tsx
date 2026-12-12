@@ -38,7 +38,6 @@ import { priceScaleStore, type PriceScaleType } from "../chart/Chart";
 import { exportChartImage } from "../chart/drawing";
 import { pousserToast } from "../store/toasts";
 import { settingsUiStore } from "../store/settings-ui";
-import { IS_VERCEL } from "../lib/deployment";
 import { raccourciPour, raccourciTimeframe } from "../commands/hotkeys";
 import { indicatorMenuUiStore } from "../store/indicator-menu-ui";
 import { indicatorsStore } from "../store/indicators";
@@ -50,7 +49,7 @@ import { TerminalIcon } from "./TerminalIcon";
 import { AssetIcon } from "./AssetIcon";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ChartActions } from "./ChartActions";
-import { Badge, CLASSES_CHAMP, LARGEUR_MNEMONIQUE, MenuDeroulant } from "./ui";
+import { CLASSES_CHAMP, MenuDeroulant } from "./ui";
 
 const Themes = lazy(() => import("./ThemeSwitcher").then(m => ({ default: m.ThemeSwitcher })));
 
@@ -103,13 +102,13 @@ function IndicateursLazy() {
 }
 
 /** Le menu Stratégies et son éditeur n'importent pas le menu Indicateurs. */
-function StrategiesLazy() {
+function StrategiesLazy({ retrouver }: { retrouver?: () => void }) {
   const actives = useStore(indicatorsStore, (s) => s.indicators);
   const nActives = actives.filter((i) => getIndicator(i.defId)?.category === "strategy").length;
-  const [Menu, setMenu] = useState<ComponentType<{ initialOpen?: boolean }> | null>(null);
+  const [Menu, setMenu] = useState<ComponentType<{ initialOpen?: boolean; retrouver?: () => void }> | null>(null);
   const [erreur, setErreur] = useState(false);
   const enVol = useRef(false);
-  if (Menu !== null) return <Menu initialOpen />;
+  if (Menu !== null) return <Menu initialOpen retrouver={retrouver} />;
   return <div className="relative">
     <button type="button" title={`${NB_STRATEGIES} stratégies · ${nActives} active${nActives > 1 ? "s" : ""}`}
       className="rounded bg-neutral-800 px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-700"
@@ -242,7 +241,7 @@ const EXCHANGES: { id: ExchangeId; label: string }[] = [
   { id: "hyperliquid", label: "Hyperliquid (perp DEX)" },
   { id: "kraken", label: "Kraken" },
   { id: "coinbase", label: "Coinbase" },
-  { id: "twelvedata", label: "TradFi (Twelve Data)" },
+  { id: "twelvedata", label: "Twelve Data (TradFi)" },
   { id: "mexc", label: "MEXC (crypto + actions tokenisées)" },
 ];
 
@@ -333,11 +332,9 @@ export const SECTIONS_FONCTIONS: { groupe: string; entrees: EntreeFonction[] }[]
   })
 );
 
-/**
- * Menu déroulant compact « Fonctions » : liste les fenêtres non modales (libellé +
- * mnémonique) plutôt que dix boutons dans la barre. Basse fréquence (aucun re-render sur
- * tick) — les actions lisent les stores via getState(), sans abonnement.
- */
+/** Le catalogue, ses filtres et sa feuille de styles ne chargent qu'à la première ouverture. */
+const CatalogueFonctions = lazy(() => import("./CatalogueFonctions"));
+
 export function FonctionsMenu({ compact = false }: { compact?: boolean }) {
   return (
     <MenuDeroulant
@@ -345,43 +342,16 @@ export function FonctionsMenu({ compact = false }: { compact?: boolean }) {
       chevron={!compact}
       align="right"
       titre="Fonctions — ouvrir un panneau (mêmes mnémoniques dans ⌘K)"
+      ariaLabel="Fonctions"
+      classePanneau="axiom-fonctions"
     >
-      {(fermer) =>
-        SECTIONS_FONCTIONS.map((section) => (
-          <div key={section.groupe}>
-            <div className="px-2 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-              {section.groupe}
-            </div>
-            {section.entrees.map((f) => (
-              <button
-                key={f.mnemonique}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  f.ouvrir();
-                  fermer();
-                }}
-                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs text-neutral-200 hover:bg-neutral-800"
-              >
-                {/* Largeur commune du token mnémonique (l'en-tête de fenêtre et la
-                    palette en utilisaient trois différentes, et 48 px tronquaient
-                    CBPREM / NETLIQ / REPLAY). */}
-                <span className={`${LARGEUR_MNEMONIQUE} shrink-0 truncate font-semibold uppercase tracking-wider text-emerald-400`}>
-                  {f.mnemonique}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{f.libelle}</span>
-                {IS_VERCEL && f.vercel !== undefined && f.vercel !== "full" && (
-                  <Badge ton={f.vercel === "unusable" ? "down" : "warn"}>
-                    {f.vercel === "unusable" ? "UNUSABLE" : "PARTIAL"}
-                  </Badge>
-                )}
-                {/* Badge « nouveau » jusqu'à la 1ère ouverture / au 1er clic. */}
-                {entreeNeuve(f) && <Badge ton="accent">nouveau</Badge>}
-              </button>
-            ))}
-          </div>
-        ))
-      }
+      {(fermer) => (
+        <ErrorBoundary scope="Fonctions" compact recovery="reload">
+          <Suspense fallback={<span role="status">Chargement des fonctions…</span>}>
+            <CatalogueFonctions sections={SECTIONS_FONCTIONS} estNeuve={entreeNeuve} fermer={fermer} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
     </MenuDeroulant>
   );
 }
@@ -805,7 +775,7 @@ export function Toolbar({ marketHeaderRef, sidebarVisible, onToggleSidebar, opti
       <div className="terminal-tool"><TerminalIcon name="indicators" /><IndicateursLazy /></div>
 
       {/* Panneau des stratégies (catégorie strategy — foyer exclusif). */}
-      <div className="terminal-tool"><TerminalIcon name="layers" /><StrategiesLazy /></div>
+      <div className="terminal-tool"><TerminalIcon name="layers" /><StrategiesLazy retrouver={mobile ? fermerOptions : undefined} /></div>
 
       {/* Orderflow (M5) : CVD + footprint, alimenté par le flux de trades de la
           source active. Footprint sur toutes les sources à flux de trades ; pane CVD

@@ -558,6 +558,8 @@ function creerRuntime(): Unsubscribe {
     const idxClose = last.closed === true ? candles.length - 1 : candles.length - 2;
     const barreClose = candles[idxClose];
     if (!barreClose || barreClose.time < dernierTempsCloture) return;
+    // Sans tick final explicite, seule une bougie strictement plus récente prouve la clôture.
+    if (barreClose.closed !== true && !(last.time > barreClose.time)) return;
     const nouvelleCloture = barreClose.time > dernierTempsCloture;
 
     // Une def PORTE son TF d'évaluation ; `undefined` = def héritée (évaluée sur le TF
@@ -586,6 +588,9 @@ function creerRuntime(): Unsubscribe {
 
     const avant = candles[idxClose - 1];
     const candlesCloturees = candles.slice(0, idxClose + 1);
+    // Le préfixe a déjà exclu la bougie en formation. AXIS reculerait encore d'une
+    // bougie si le dernier drapeau était absent ou périmé. Garder le graphe intact.
+    if (barreClose.closed !== true) candlesCloturees[idxClose] = { ...barreClose, closed: true };
     if (nouvelleCloture) {
       fusionner(exchange, symbol, {
         dernierPrix: barreClose.close,

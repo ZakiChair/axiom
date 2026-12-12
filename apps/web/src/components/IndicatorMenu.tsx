@@ -38,7 +38,10 @@ import { coinalyzeKeyStore } from "../store/coinalyze";
 import { chartCapaciteStore, plafondPanesAtteint } from "../store/chartCapacite";
 import { correspondAlias, normaliser } from "./indicateurAlias";
 import { settingsUiStore } from "../store/settings-ui";
-import { CLASSES_CHAMP, EnteteMenuMobile, PortailMobile, indexRoving, Onglets } from "./ui";
+import { EnteteMenuMobile, PortailMobile, indexRoving } from "./ui";
+import { TerminalIcon } from "./TerminalIcon";
+import { useMobileLayout } from "../hooks/useMobileLayout";
+import "./catalogues.css";
 import { MacroIndicators } from "./MacroIndicators";
 import { JeuxIndicateurs } from "./JeuxIndicateurs";
 import { raisonUnusableIndicateur } from "../lib/indicatorUsability";
@@ -148,7 +151,7 @@ const LIBELLES_SOUS_GROUPES_DERIVES: Record<"perp" | "onchain" | "positionnement
  * PURE (testée) — un def derivatives non classé retombe dans « Dérivés perp ».
  */
 export function groupesAffichage(
-  cat: IndicatorCategory | "recent",
+  cat: IndicatorCategory | "recent" | "exact",
   defs: IndicatorDef[],
 ): Array<[string | null, IndicatorDef[]]> {
   if (cat !== "derivatives") return [[null, defs]];
@@ -178,6 +181,7 @@ function groupByCategory(defs: IndicatorDef[]): Array<[IndicatorCategory, Indica
 }
 
 export function IndicatorMenu() {
+  const mobile = useMobileLayout();
   // Ouverture + onglet dans un store : la commande Launchpad « MACRO » ouvre le menu
   // directement sur l'onglet Macro (cf. store/indicator-menu-ui.ts).
   const open = useStore(indicatorMenuUiStore, (s) => s.open);
@@ -266,6 +270,7 @@ export function IndicatorMenu() {
       recherche: query, favorisSeulement, recentsSeulement, utilisablesSeulement, favoris, recents,
       correspondRecherche: (d, recherche) => {
         if (d.name.toLowerCase().includes(recherche) || d.id.toLowerCase().includes(recherche)) return true;
+        if (qNorm && normaliser(d.name).includes(qNorm)) return true;
         const catLabel = (CATEGORY_LABELS[d.category] ?? d.category).toLowerCase();
         return catLabel.includes(recherche) || d.category.toLowerCase().includes(recherche) || correspondAlias(d.id, qNorm);
       },
@@ -279,13 +284,19 @@ export function IndicatorMenu() {
     !favorisSeulement && !recentsSeulement &&
     (!utilisablesSeulement || (exchange === "binance" && OCN_PERIODS.has(timeframe)));
   const groups = useMemo(() => {
-    if (recentsSeulement) return filtered.length > 0 ? [["recent", filtered] as const] : [];
-    const g = groupByCategory(filtered);
+    // « RSI » correspond aussi à « Dispersion du funding ». Entrée doit d'abord
+    // proposer le nom ou l'identifiant exact, sans le dupliquer dans sa famille.
+    const exact = qNorm && filtered.find((d) => normaliser(d.id) === qNorm || normaliser(d.name) === qNorm);
+    const autres = exact ? filtered.filter((d) => d !== exact) : filtered;
+    const g: Array<[IndicatorCategory | "recent" | "exact", IndicatorDef[]]> = recentsSeulement
+      ? (autres.length ? [["recent", autres]] : [])
+      : groupByCategory(autres);
     if (q && ocnMatch && !g.some(([cat]) => cat === "orderflow")) {
       g.unshift(["orderflow", []]);
     }
+    if (exact) g.unshift(["exact", [exact]]);
     return g;
-  }, [filtered, ocnMatch, q, recentsSeulement]);
+  }, [filtered, ocnMatch, q, qNorm, recentsSeulement]);
 
   const toggleSection = (cat: string) => {
     setCollapsed((prev) => {
@@ -300,6 +311,12 @@ export function IndicatorMenu() {
   // boutons d'ajout du catalogue ; Échap ferme le menu.
   const rechercheRef = useRef<HTMLInputElement | null>(null);
   const panneauRef = useRef<HTMLDivElement | null>(null);
+  const editionRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    if (onglet === "macro") panneauRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+    else if (editingId) editionRef.current?.focus();
+  }, [open, onglet, editingId]);
 
   function itemsAjout(): HTMLButtonElement[] {
     return Array.from(
@@ -313,10 +330,13 @@ export function IndicatorMenu() {
       fermerMenu();
       return;
     }
-    // Entrée depuis le champ de recherche : ajoute le PREMIER résultat non grisé.
+    // Respecter les flèches des champs numériques et des sélecteurs de paramètres.
+    if (e.nativeEvent.isComposing || e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLInputElement && e.target !== rechercheRef.current)) return;
+    // Ne pas ajouter un autre indicateur par inadvertance si le résultat exact est désactivé.
     // Sans cela, même avec un unique résultat il fallait ↓ puis Entrée.
     if (e.key === "Enter" && document.activeElement === rechercheRef.current) {
-      const premier = itemsAjout()[0];
+      const premier = panneauRef.current?.querySelector<HTMLButtonElement>("[data-exact]") ?? itemsAjout()[0];
       if (premier) {
         e.preventDefault();
         premier.click();
@@ -343,6 +363,7 @@ export function IndicatorMenu() {
       <button
         type="button"
         onClick={() => basculerMenu()}
+        aria-expanded={open}
         title={`${INDICATEURS_ANALYSE.length} indicateurs + 3 mesures macro · ${totalActifs} actif${
           totalActifs > 1 ? "s" : ""
         }`}
@@ -365,23 +386,22 @@ export function IndicatorMenu() {
         <div
           ref={panneauRef}
           onKeyDown={onKeyDownPanneau}
-          className="axiom-menu-mobile absolute left-0 top-full z-50 mt-1 flex max-h-[70vh] w-72 flex-col rounded border border-neutral-800 bg-neutral-900 shadow-xl"
+          className="axiom-menu-mobile axiom-indicateurs absolute top-full z-50 flex flex-col"
         >
           <EnteteMenuMobile titre="Indicateurs" fermer={fermerMenu} />
           {/* Onglets : catalogue technique | mesures macro. Les contenus sont montés
               CONDITIONNELLEMENT (pas masqués en CSS) — les items de l'onglet inactif ne
               sont donc pas dans le DOM et le focus roving ↑/↓ ne les traverse jamais. */}
-          <Onglets
-            options={[
-              { id: "techniques", label: "Techniques" },
-              {
-                id: "macro",
-                label: macrosActives.length > 0 ? `Macro ${macrosActives.length}` : "Macro",
-              },
-            ]}
-            actif={onglet}
-            onChange={setOnglet}
-          />
+          <div className="indicateurs-onglets" role="group" aria-label="Type d’indicateur">
+            <button type="button" aria-pressed={onglet === "techniques"} onClick={() => setOnglet("techniques")}>
+              <TerminalIcon name="indicators" size={16} /> Techniques
+            </button>
+            <button type="button" aria-pressed={onglet === "macro"} onClick={() => setOnglet("macro")}>
+              <TerminalIcon name="flow" size={16} /> Macro{macrosActives.length > 0 && " " + macrosActives.length}
+            </button>
+            {!mobile && <button type="button" aria-label="Fermer Indicateurs" title="Fermer (Échap)"
+              className="palette-fermer" onClick={fermerMenu}>×</button>}
+          </div>
 
           {onglet === "macro" && (
             <MacroIndicators
@@ -394,231 +414,241 @@ export function IndicatorMenu() {
           )}
 
           {onglet === "techniques" && (
-          <>
-          {/* Section « Actifs » : les instances affichées, éditables par instance. */}
-          {activesAnalyse.length > 0 && (
-            <div className="max-h-[20vh] shrink-0 overflow-y-auto border-b border-neutral-800 p-1">
-              <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-                Actifs <span className="text-neutral-600">{activesAnalyse.length}</span>
-              </div>
-              {activesAnalyse.map((inst) => {
-                const def = getIndicator(inst.defId);
-                const label = def ? formatInstanceLabel(def, inst.params) : inst.defId;
-                const isEditing = editingId === inst.instanceId;
-                return (
-                  <div key={inst.instanceId} className="rounded hover:bg-neutral-800/60">
-                    <div className="flex items-center gap-1 px-2 py-1.5 text-sm text-neutral-200">
-                      <span className="flex-1 truncate">{label}</span>
-                      {def && (
-                        <span className="text-[10px] uppercase text-neutral-500">
-                          {def.pane === "overlay" ? "prix" : "pane"}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        title="Dupliquer"
-                        aria-label="Dupliquer"
-                        onClick={() => duplicate(inst.instanceId)}
-                        className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-100"
-                      >
-                        ⧉
-                      </button>
-                      {def && def.inputs.length > 0 && (
-                        <button
-                          type="button"
-                          title="Éditer les paramètres"
-                          aria-label="Éditer les paramètres"
-                          onClick={() =>
-                            setEditingId((cur) => (cur === inst.instanceId ? null : inst.instanceId))
-                          }
-                          className={`rounded px-1 hover:bg-neutral-700 hover:text-neutral-100 ${
-                            isEditing ? "text-accent" : "text-neutral-400"
-                          }`}
-                        >
-                          ✎
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        title="Retirer"
-                        aria-label="Retirer"
-                        onClick={() => {
-                          if (editingId === inst.instanceId) setEditingId(null);
-                          remove(inst.instanceId);
-                        }}
-                        className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-down"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                    {isEditing && def && (
-                      <InstanceParamsEditor
-                        def={def}
-                        instance={inst}
-                        onChange={(params) => updateParams(inst.instanceId, params)}
-                      />
-                    )}
+          <div className="indicateurs-corps">
+            <div className="indicateurs-actifs">
+              {/* Section « Actifs » : les instances affichées, éditables par instance. */}
+              {activesAnalyse.length > 0 && (
+                <div className="indicateurs-instances">
+                  <div className="catalogue-groupe">
+                    Actifs <span>{activesAnalyse.length}</span>
                   </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Jeux nommés : rappeler un setup complet en un clic (ou une frappe ⌘K)
-              plutôt que re-cocher huit lignes dans un panneau de 288 px. */}
-          <JeuxIndicateurs actives={activesAnalyse} />
-
-          {/* Recherche */}
-          <div className="border-b border-neutral-800 p-2">
-            <input
-              ref={rechercheRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Rechercher… (CVD, RVOL, orderflow…)"
-              autoFocus
-              className={`${CLASSES_CHAMP} w-full`}
-            />
-            <div className="mt-2 flex flex-wrap gap-1" aria-label="Filtres du catalogue">
-              {([
-                ["Favoris", favorisSeulement, setFavorisSeulement],
-                ["Récents", recentsSeulement, setRecentsSeulement],
-                ["Utilisables ici", utilisablesSeulement, setUtilisablesSeulement],
-              ] as const).map(([label, actif, changer]) => (
-                <button key={label} type="button" aria-pressed={actif} onClick={() => changer(!actif)}
-                  className={`rounded px-2 py-1 text-[11px] ${actif ? "bg-accent text-accent-ink" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="mt-1 px-0.5 text-[10px] text-text-dim">
-              {filtered.length}/{INDICATEURS_ANALYSE.length} · Order Flow en tête du catalogue
-            </p>
-            {erreurPreferences && (
-              <div className="mt-1 text-[11px] text-down" role="alert">
-                {erreurPreferences}{" "}
-                <button type="button" onClick={() => reessayerPreferences()} className="underline hover:text-text">
-                  Réessayer la sauvegarde
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Catalogue groupé scrollable — cliquer AJOUTE une instance. */}
-          <div className="flex-1 overflow-y-auto p-1">
-            {groups.length === 0 && (
-              <div className="px-2 py-6 text-center text-xs text-text-dim">
-                Aucun indicateur trouvé.
-              </div>
-            )}
-
-            {groups.map(([cat, defs]) => {
-              // En recherche active, on ignore l'état replié (résultats toujours visibles).
-              const isCollapsed = q || favorisSeulement || recentsSeulement || utilisablesSeulement ? false : collapsed.has(cat);
-              return (
-                <div key={cat} className="mb-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleSection(cat)}
-                    className="flex w-full items-center justify-between rounded px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim hover:bg-neutral-800"
-                  >
-                    <span>{cat === "recent" ? "Récents" : CATEGORY_LABELS[cat] ?? cat}</span>
-                    <span className="flex items-center gap-1 text-neutral-600">
-                      <span>{defs.length}</span>
-                      <span>{isCollapsed ? "▸" : "▾"}</span>
-                    </span>
-                  </button>
-
-                  {/* OCN épinglé en tête d'Order Flow — overlay contrôleur, hors registre.
-                      L'activer enclenche aussi l'orderflow (prérequis flux tick). */}
-                  {cat === "orderflow" &&
-                    !isCollapsed &&
-                    ocnMatch &&
-                    (() => {
-                      const ocnDisabled =
-                        exchange !== "binance" || !OCN_PERIODS.has(timeframe);
-                      const ocnTitle =
-                        exchange !== "binance"
-                          ? "Open interest disponible uniquement sur Binance"
-                          : !OCN_PERIODS.has(timeframe)
-                            ? "Nécessite un timeframe entre 5m et 1d"
-                            : ocnActif
-                              ? "Retirer l'overlay OCN"
-                              : "Afficher l'overlay OCN (active l'orderflow)";
-                      return (
-                        <button
-                          type="button"
-                          data-item-indicateur=""
-                          title={ocnTitle}
-                          disabled={ocnDisabled}
-                          onClick={() => {
-                            if (ocnDisabled) return;
-                            const suivant = !ocnActif;
-                            setOcn(suivant);
-                            if (suivant && !orderflowEnabled) setOrderflowEnabled(true);
-                          }}
-                          className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
-                            ocnDisabled
-                              ? "cursor-not-allowed text-neutral-600"
-                              : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
-                          }`}
-                        >
-                          <span className="text-accent">{ocnActif ? "✓" : "＋"}</span>
-                          <span className="flex-1 truncate">Open/Close Net (OCN)</span>
-                          {ocnActif && (
-                            <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">
-                              actif
-                            </span>
-                          )}
-                          <span className="text-[10px] uppercase text-neutral-500">prix</span>
-                        </button>
-                      );
-                    })()}
-
-                  {!isCollapsed &&
-                    groupesAffichage(cat, defs).map(([sousTitre, defsGroupe]) => (
-                      <div key={sousTitre ?? "tous"}>
-                        {sousTitre !== null && (
-                          <div className="px-2 pb-0.5 pt-1.5 text-[10px] uppercase tracking-[0.12em] text-neutral-600">
-                            {sousTitre}
-                          </div>
-                        )}
-                        {defsGroupe.map((def) => {
-                      const count = countByDef.get(def.id) ?? 0;
-                      const raisonUnusable = raisonIndisponibilite(def);
-                      const disabled = raisonUnusable !== null;
-                      return (
-                        <div key={def.id} className="flex items-center gap-0.5">
+                  {activesAnalyse.map((inst) => {
+                    const def = getIndicator(inst.defId);
+                    const label = def ? formatInstanceLabel(def, inst.params) : inst.defId;
+                    const isEditing = editingId === inst.instanceId;
+                    return (
+                      <div key={inst.instanceId} className="rounded hover:bg-neutral-800/60">
+                        <div className="indicateur-actif">
+                          <span className="min-w-0 flex-1">
+                            {label}
+                            {def && <small>{def.pane === "overlay" ? "Sur le prix" : "Panneau séparé"}</small>}
+                          </span>
                           <button
-                            type="button" data-item-indicateur="" aria-label={`Ajouter ${def.name}`}
-                            title={raisonUnusable ?? "Ajouter une instance"} disabled={disabled}
-                            onClick={() => { if (!disabled) ajouterIndicateurAvecRecent(def.id); }}
-                            className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
-                              disabled ? "cursor-not-allowed text-neutral-600" : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
-                            }`}
+                            type="button"
+                            title="Dupliquer"
+                            aria-label="Dupliquer"
+                            onClick={() => duplicate(inst.instanceId)}
+                            className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-100"
                           >
-                            <span className="text-accent">＋</span>
-                            <span className="flex-1 truncate">{def.name}</span>
-                            {raisonUnusable !== null && <span className="shrink-0 rounded bg-down/15 px-1 text-[9px] tracking-wider text-down">UNUSABLE</span>}
-                            {count > 0 && <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">{count}</span>}
-                            <span className="text-[10px] uppercase text-neutral-500">{def.pane === "overlay" ? "prix" : "pane"}</span>
+                            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                              <rect x="6" y="6" width="11" height="11" rx="2" /><path d="M3 13V4q0-1 1-1h9" />
+                            </svg>
                           </button>
-                          <button type="button" aria-label={`${favoris.includes(def.id) ? "Retirer" : "Ajouter"} ${def.name} ${favoris.includes(def.id) ? "des" : "aux"} favoris`}
-                            aria-pressed={favoris.includes(def.id)} onClick={() => basculerFavori(def.id)}
-                            className={`rounded px-1.5 py-1 text-sm hover:bg-neutral-700 ${favoris.includes(def.id) ? "text-accent" : "text-neutral-500"}`}
-                            title={favoris.includes(def.id) ? "Retirer des favoris" : "Ajouter aux favoris"}>
-                            {favoris.includes(def.id) ? "★" : "☆"}
+                          {def && def.inputs.length > 0 && (
+                            <button
+                              type="button"
+                              title="Éditer les paramètres"
+                              aria-label="Éditer les paramètres"
+                              aria-expanded={isEditing}
+                              ref={isEditing ? editionRef : null}
+                              onClick={() =>
+                                setEditingId((cur) => (cur === inst.instanceId ? null : inst.instanceId))
+                              }
+                              className={`rounded px-1 hover:bg-neutral-700 hover:text-neutral-100 ${
+                                isEditing ? "text-accent" : "text-neutral-400"
+                              }`}
+                            >
+                              <TerminalIcon name="settings" size={16} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            title="Retirer"
+                            aria-label="Retirer"
+                            onClick={() => {
+                              if (editingId === inst.instanceId) setEditingId(null);
+                              remove(inst.instanceId);
+                            }}
+                            className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-down"
+                          >
+                            ×
                           </button>
                         </div>
-                      );
-                        })}
+                        {isEditing && def && (
+                          <InstanceParamsEditor
+                            def={def}
+                            instance={inst}
+                            onChange={(params) => updateParams(inst.instanceId, params)}
+                          />
+                        )}
                       </div>
-                    ))}
+                    );
+                  })}
                 </div>
-              );
-            })}
+              )}
+
+              {/* Jeux nommés et préréglages d’analyse. */}
+              <JeuxIndicateurs actives={activesAnalyse} />
+            </div>
+            <div className="indicateurs-choix">
+              {/* Recherche */}
+              <div>
+                <div className="catalogue-recherche">
+                  <TerminalIcon name="search" />
+                  <input
+                    ref={rechercheRef}
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Rechercher… (CVD, RVOL, orderflow…)"
+                    aria-label="Rechercher un indicateur"
+                    autoComplete="off"
+                    autoFocus={!mobile && !instanceCible && !editingId}
+                  />
+                  {query && <button type="button" aria-label="Effacer la recherche" className="palette-fermer"
+                    onClick={() => { setQuery(""); rechercheRef.current?.focus(); }}>×</button>}
+                </div>
+                <div className="indicateurs-filtres" role="group" aria-label="Filtres du catalogue">
+                  {([
+                    ["Favoris", favorisSeulement, setFavorisSeulement],
+                    ["Récents", recentsSeulement, setRecentsSeulement],
+                    ["Utilisables ici", utilisablesSeulement, setUtilisablesSeulement],
+                  ] as const).map(([label, actif, changer]) => (
+                    <button key={label} type="button" aria-pressed={actif} onClick={() => changer(!actif)}>
+                      {label}
+                    </button>
+                  ))}
+                  <span role="status">{filtered.length}/{INDICATEURS_ANALYSE.length}</span>
+                </div>
+                {erreurPreferences && (
+                  <div className="mt-1 text-[11px] text-down" role="alert">
+                    {erreurPreferences}{" "}
+                    <button type="button" onClick={() => reessayerPreferences()} className="underline hover:text-text">
+                      Réessayer la sauvegarde
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Catalogue groupé scrollable — cliquer AJOUTE une instance. */}
+              <div className="indicateurs-catalogue" key={query}>
+                {groups.length === 0 && (
+                  <div className="catalogue-vide">
+                    Aucun indicateur trouvé.
+                  </div>
+                )}
+
+                {groups.map(([cat, defs]) => {
+                  // En recherche active, on ignore l'état replié (résultats toujours visibles).
+                  const isCollapsed = q || favorisSeulement || recentsSeulement || utilisablesSeulement ? false : collapsed.has(cat);
+                  return (
+                    <div key={cat} className="mb-1">
+                      <button
+                        type="button"
+                        disabled={Boolean(q || favorisSeulement || recentsSeulement || utilisablesSeulement)}
+                        onClick={() => toggleSection(cat)}
+                        className="catalogue-groupe"
+                      >
+                        <span>{cat === "exact" ? "Résultat exact" : cat === "recent" ? "Récents" : CATEGORY_LABELS[cat] ?? cat}</span>
+                        <span className="flex items-center gap-1">
+                          <span>{defs.length}</span>
+                          <span aria-hidden className={isCollapsed ? "-rotate-90" : ""}><TerminalIcon name="down" size={14} /></span>
+                        </span>
+                      </button>
+
+                      {/* OCN épinglé en tête d'Order Flow — overlay contrôleur, hors registre.
+                          L'activer enclenche aussi l'orderflow (prérequis flux tick). */}
+                      {cat === "orderflow" &&
+                        !isCollapsed &&
+                        ocnMatch &&
+                        (() => {
+                          const ocnDisabled =
+                            exchange !== "binance" || !OCN_PERIODS.has(timeframe);
+                          const ocnTitle =
+                            exchange !== "binance"
+                              ? "Open interest disponible uniquement sur Binance"
+                              : !OCN_PERIODS.has(timeframe)
+                                ? "Nécessite un timeframe entre 5m et 1d"
+                                : ocnActif
+                                  ? "Retirer l'overlay OCN"
+                                  : "Afficher l'overlay OCN (active l'orderflow)";
+                          return (
+                            <button
+                              type="button"
+                              data-item-indicateur=""
+                              title={ocnTitle}
+                              disabled={ocnDisabled}
+                              onClick={() => {
+                                if (ocnDisabled) return;
+                                const suivant = !ocnActif;
+                                setOcn(suivant);
+                                if (suivant && !orderflowEnabled) setOrderflowEnabled(true);
+                              }}
+                              className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
+                                ocnDisabled
+                                  ? "cursor-not-allowed text-neutral-600"
+                                  : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
+                              }`}
+                            >
+                              <span aria-hidden className="indicateur-ajout">{ocnActif ? "✓" : "+"}</span>
+                              <span className="min-w-0 flex-1">Open/Close Net (OCN)</span>
+                              {ocnActif && (
+                                <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">
+                                  actif
+                                </span>
+                              )}
+                              <span className="indicateur-position">prix</span>
+                            </button>
+                          );
+                        })()}
+
+                      {!isCollapsed &&
+                        groupesAffichage(cat, defs).map(([sousTitre, defsGroupe]) => (
+                          <div key={sousTitre ?? "tous"}>
+                            {sousTitre !== null && (
+                              <div className="px-2 pb-0.5 pt-1.5 text-[10px] uppercase tracking-[0.12em] text-neutral-600">
+                                {sousTitre}
+                              </div>
+                            )}
+                            {defsGroupe.map((def) => {
+                              const count = countByDef.get(def.id) ?? 0;
+                              const raisonUnusable = raisonIndisponibilite(def);
+                              const disabled = raisonUnusable !== null;
+                              const favori = favoris.includes(def.id);
+                              return (
+                                <div key={def.id} className="flex items-center gap-0.5">
+                                  <button
+                                    type="button" data-item-indicateur="" data-exact={cat === "exact" ? "" : undefined}
+                                    aria-label={`Ajouter ${def.name}`}
+                                    title={raisonUnusable ?? "Ajouter une instance"} disabled={disabled}
+                                    onClick={() => { if (!disabled) ajouterIndicateurAvecRecent(def.id); }}
+                                    className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
+                                      disabled ? "cursor-not-allowed text-neutral-600" : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
+                                    }`}
+                                  >
+                                    <span aria-hidden className="indicateur-ajout">+</span>
+                                    <span className="min-w-0 flex-1">{def.name}</span>
+                                    {raisonUnusable !== null && <span className="shrink-0 rounded bg-down/15 px-1 text-[9px] tracking-wider text-down">UNUSABLE</span>}
+                                    {count > 0 && <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">{count}</span>}
+                                    <span className="indicateur-position">{def.pane === "overlay" ? "prix" : "panneau"}</span>
+                                  </button>
+                                  <button type="button" aria-label={`${favori ? "Retirer" : "Ajouter"} ${def.name} ${favori ? "des" : "aux"} favoris`}
+                                    aria-pressed={favori} onClick={() => basculerFavori(def.id)}
+                                    className={`rounded px-1.5 py-1 text-sm hover:bg-neutral-700 ${favori ? "text-accent" : "text-neutral-500"}`}
+                                    title={favori ? "Retirer des favoris" : "Ajouter aux favoris"}>
+                                    {favori ? "★" : "☆"}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          </>
           )}
         </div>
         </PortailMobile>

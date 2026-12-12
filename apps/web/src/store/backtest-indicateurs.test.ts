@@ -36,7 +36,7 @@ describe("opérandes et preset AXIS (sorties masquées, 9 octobre 2026)", () => 
     expect(srScore?.make()).toEqual({ type: "indicateur", indicateurId: "stratAxisSr", params: {}, output: "score" });
     expect(support?.make()).toEqual({ type: "indicateur", indicateurId: "stratAxisSr", params: {}, output: "support" });
     expect(resistance?.make()).toEqual({ type: "indicateur", indicateurId: "stratAxisSr", params: {}, output: "resistance" });
-    expect(CATALOGUE_OPERANDES.filter((s) => s.id.startsWith("stratAxis:"))).toHaveLength(2);
+    expect(CATALOGUE_OPERANDES.filter((s) => s.id.startsWith("stratAxis:"))).toHaveLength(3);
     expect(CATALOGUE_OPERANDES.filter((s) => s.id.startsWith("stratAxisSr:"))).toHaveLength(4);
     expect(decrireOperande(etat!.make()!)).toEqual({ specId: "stratAxis:etat" });
     expect(decrireOperande(score!.make()!)).toEqual({ specId: "stratAxis:score" });
@@ -50,6 +50,16 @@ describe("opérandes et preset AXIS (sorties masquées, 9 octobre 2026)", () => 
     const etat: Operande = { type: "indicateur", indicateurId: "stratAxis", params: {}, output: "etat" };
     expect(preset?.reglesEntree).toEqual([{ type: "comparaison", gauche: etat, comparateur: ">=", droite: { type: "constante", valeur: 1 } }]);
     expect(preset?.reglesSortie).toEqual([{ type: "comparaison", gauche: etat, comparateur: "<=", droite: { type: "constante", valeur: 0 } }]);
+  });
+
+  it("restitue le mode sur repli à l’identique en entrée et sortie dans l’éditeur", () => {
+    const spec = specParId("stratAxis:etat:repli")!;
+    const op = spec.make();
+    expect(op).toEqual({ type: "indicateur", indicateurId: "stratAxis", params: { repliConfirme: true }, output: "etat" });
+    expect(decrireOperande(op)).toEqual({ specId: spec.id });
+    const preset = BUILTIN_STRATEGIES.find(p => p.id === "builtin:axis-repli")!;
+    expect(preset.reglesEntree).toEqual([{ type: "comparaison", gauche: op, comparateur: ">=", droite: { type: "constante", valeur: 1 } }]);
+    expect(preset.reglesSortie).toEqual([{ type: "comparaison", gauche: op, comparateur: "<=", droite: { type: "constante", valeur: 0 } }]);
   });
 
   it("runBacktest sur la fixture dorée : les fills suivent les achats AXIS d'une bougie (open suivant)", () => {

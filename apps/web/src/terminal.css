@@ -275,6 +275,8 @@
   color: var(--text-dim);
   font-size: 12px;
 }
+.terminal-preview button { color: var(--text); padding: 6px 0; font-weight: 550; }
+.terminal-preview button:hover { color: var(--accent); }
 .terminal-preview a { color: var(--accent); font-weight: 550; padding: 7px 0; }
 .terminal-preview a:hover { text-decoration: underline; }
 .axiom-mobile .terminal-preview { margin: 0; }

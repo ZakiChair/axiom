@@ -343,7 +343,9 @@ export type RaisonSortieAxis = "score" | "stop";
  * suiveur à cliquet (plus haut close depuis l'entrée − stopAtr × ATR). `pos` comme
  * `positionsAxis` ; `stop` : niveau en vigueur après chaque clôture tenue (absent à
  * plat, à la bougie de sortie, sans stop) ; `raisons` : bougie de sortie → raison.
- * Avec stopAtr = 0, `pos` est strictement celle de `positionsAxis`. PURE.
+ * Sans stop ni repli, même série que positionsAxis. En mode repli, la clôture
+ * doit reculer alors que la confluence reste suffisante. Le score vendeur
+ * doit persister deux clôtures, sauf unanimité. Un stop n'attend jamais.
  */
 export function positionsStopAxis(
   score: Array<number | undefined>,
@@ -353,7 +355,8 @@ export function positionsStopAxis(
   seuil: number,
   seuilVente: number,
   fin: number,
-  stopAtr: number
+  stopAtr: number,
+  repliConfirme = false
 ): { pos: Array<number | undefined>; stop: Array<number | undefined>; raisons: Map<number, RaisonSortieAxis> } {
   const n = score.length;
   const posSerie: Array<number | undefined> = new Array(n).fill(undefined);
@@ -372,7 +375,8 @@ export function positionsStopAxis(
       continue;
     }
     if (pos === 1) {
-      const sortieScore = s <= -seuilVente;
+      const sortieScore = s <= -seuilVente &&
+        (!repliConfirme || s === -6 || (score[i - 1] ?? Infinity) <= -seuilVente);
       // Le niveau comparé a été fixé sur les bougies ≤ i−1 : la bougie i ne peut pas
       // relever le stop qui la coupe (décision à la clôture, sans regard sur elle-même).
       const sortieStop = stopAtr > 0 && stopCourant !== undefined && c !== undefined && c < stopCourant;
@@ -399,14 +403,19 @@ export function positionsStopAxis(
     const tendance = auDessus[i];
     if (tendance !== undefined) {
       const achat = s >= seuil && tendance;
-      if (achat && arme) {
+      // Le repli règle le moment de l'entrée. Il ne réarme jamais une confluence
+      // déjà en cours à l'amorce ou à la sortie d'un stop.
+      const precedent = closes[i - 1];
+      const repli = c !== undefined && precedent !== undefined && c < precedent;
+      if (achat && arme && (!repliConfirme || repli)) {
         pos = 1;
         plusHaut = c ?? -Infinity;
         const a = atr[i];
         stopCourant = stopAtr > 0 && a !== undefined && c !== undefined ? c - stopAtr * a : undefined;
         stop[i] = stopCourant;
       }
-      arme = !achat;
+      if (!achat) arme = true;
+      else if (pos === 1) arme = false;
     }
     posSerie[i] = pos;
   }
@@ -699,6 +708,7 @@ export interface CoeurAxis {
   ref: Array<number | undefined> | undefined;
   emaRef: Array<number | undefined> | undefined;
   regime: number;
+  repliConfirme?: boolean;
   pos: Array<number | undefined>;
   stop: Array<number | undefined>;
   raisons: Map<number, RaisonSortieAxis>;
@@ -743,6 +753,7 @@ function coeurAxis(
   const emaRef = ref === undefined ? undefined : emaDepuisPremiereDefinie(ref, regime);
   const regimeVrai = (i: number): boolean =>
     regime <= 0 || ref?.[i] === undefined || emaRef?.[i] === undefined || ref[i]! > emaRef[i]!;
+  const repliConfirme = params.repliConfirme === true;
   const { pos, stop, raisons } = positionsStopAxis(
     score,
     tendance.map((t, i) => (t === undefined ? undefined : (closes[i] ?? t) > t && (!filtre || force(i, 1).fort) && adxSuffisant(i) && regimeVrai(i))),
@@ -751,9 +762,10 @@ function coeurAxis(
     Number(params.seuil ?? 5),
     Number(params.seuilVente ?? 4),
     fin,
-    stopAtr
+    stopAtr,
+    repliConfirme
   );
-  return { votes, score, flux, adx, ref, emaRef, regime, pos, stop, raisons, fin };
+  return { votes, score, flux, adx, ref, emaRef, regime, repliConfirme, pos, stop, raisons, fin };
 }
 
 /**
@@ -784,7 +796,7 @@ export function signauxAxis(
   candles: Candle[],
   params: Record<string, number | boolean | string>,
   ctx: CalcContext,
-  { votes, score, flux, adx, ref, emaRef, regime, pos, stop, raisons }: CoeurAxis,
+  { votes, score, flux, adx, ref, emaRef, regime, repliConfirme, pos, stop, raisons }: CoeurAxis,
   mentionEntree: (idx: number, close: number) => string = () => "",
   suffixe = ""
 ): {
@@ -814,10 +826,11 @@ export function signauxAxis(
 
   const noms = [`EMA ${params.emaRapide}/${params.emaLente}`, "Supertrend", "DMI", "MACD", "RSI", "CMF"];
   const textes = textesAxis(ctx.timeframe, stopAtr, adxEntree, regime);
-  const reserve =
-    (filtre ? RESERVE_FILTRE + suffixeRegime(ctx.timeframe, regime) + suffixeAdx(adxEntree) + suffixeStop(stopAtr) : textes.signaux) + suffixe;
+  const reserve = repliConfirme
+    ? "AXIS sur repli non validé · résultats historiques des autres modes non applicables"
+    : (filtre ? RESERVE_FILTRE + suffixeRegime(ctx.timeframe, regime) + suffixeAdx(adxEntree) + suffixeStop(stopAtr) : textes.signaux) + suffixe;
   // Statut court en tête, après le score : seul lisible au téléphone. La fin de l'infobulle ne change pas.
-  const statut = statutAxis(ctx.timeframe, filtre, stopAtr > 0 || adxEntree > 0 || (regime > 0 && regime !== REGIME_TESTE) || suffixe !== "");
+  const statut = repliConfirme ? "repli non validé" : statutAxis(ctx.timeframe, filtre, stopAtr > 0 || adxEntree > 0 || (regime > 0 && regime !== REGIME_TESTE) || suffixe !== "");
   // Mention d'amorce, placée avant la couche flux : la fin de l'infobulle (« ; qualification) — réserve »)
   // reste celle que les tests croisés comparent aux formulations figées des campagnes.
   const amorce = texteAmorce(n);
@@ -856,6 +869,9 @@ export function signauxAxis(
           : ", garde-fou de régime non appliqué (référence indisponible)"
         : "") +
       mentionEntree(idx, b.close);
+    const motif = !repliConfirme || parStop ? ""
+      : achat ? `, repli sous la clôture précédente (${prix(candles[idx - 1]!.close)})`
+      : s === -6 ? ", six votes vendeurs" : ", deux clôtures vendeuses consécutives";
     marqueurs.push({
       idx,
       valeur,
@@ -865,14 +881,14 @@ export function signauxAxis(
       info:
         `AXIS ${achat ? "achat" : parStop ? "stop" : "vente"}${fort} — score ${s > 0 ? "+" : ""}${s}/6 · ${statut} — ` +
         `${noms.map((nom, w) => `${nom} ${fleche(v[w] ?? 0)}`).join(", ")} ; ` +
-        `${achat ? entree : sortie}${amorce} ; ` +
-        `flux ${qualite} (${texteFlux(flux[idx] ?? {}, oiBougies)} ; ${textes.qualification}) — ${reserve}`,
+        `${achat ? entree : sortie}${motif}${amorce} ; ` +
+        `flux ${qualite} (${texteFlux(flux[idx] ?? {}, oiBougies)} ; ${repliConfirme ? NON_MESURE : textes.qualification}) — ${reserve}`,
     });
     if (k >= recents.length - MAX_LABELS_SORTIE) {
       labels.push({
         idx,
         valeur,
-        texte: achat ? `Achat${fort}` : `${parStop ? "Stop" : "Vente"}${fort} ${resultat}`,
+        texte: achat ? `Achat${repliConfirme ? " · repli" : fort}` : `${parStop ? "Stop" : "Vente"}${fort} ${resultat}`,
         couleur,
         cible: "prix",
         position: achat ? "dessous" : "dessus",
@@ -930,6 +946,27 @@ export function retournementsAxis(
     });
 }
 
+/** Les réglages de la confluence et du risque restent identiques sur AXIS S/R. */
+export const ENTREES_AXIS_COMMUNES: IndicatorDef["inputs"] = [
+  { key: "seuil", name: "Achat si score ≥", type: "number", default: 5, min: 1, max: 6 },
+  { key: "seuilVente", name: "Vente si score ≤ −", type: "number", default: 4, min: 1, max: 6 },
+  { key: "emaTendance", name: "EMA de tendance", type: "number", default: 200, min: 2 },
+  { key: "emaRapide", name: "EMA rapide", type: "number", default: 20, min: 1 },
+  { key: "emaLente", name: "EMA lente", type: "number", default: 50, min: 2 },
+  { key: "stPeriode", name: "Période Supertrend", type: "number", default: 10, min: 1 },
+  { key: "stMult", name: "Multiplicateur Supertrend", type: "number", default: 3, min: 0.5 },
+  { key: "seuilAdx", name: "Seuil ADX", type: "number", default: 20, min: 5, max: 60 },
+  { key: "rvolPeriode", name: "Volume moyen sur (bougies)", type: "number", default: 20, min: 2, max: 500 },
+  { key: "seuilRvol", name: "Flux fort si volume ≥ × moyen", type: "number", default: 1.5, min: 1, max: 20 },
+  { key: "seuilGros", name: "Gros mouvement si volume ≥ × moyen", type: "number", default: 3, min: 1, max: 50 },
+  { key: "oiBougies", name: "Variation d'OI sur (bougies)", type: "number", default: 6, min: 1, max: 200 },
+  { key: "seuilOi", name: "OI significatif si |Δ| ≥ (%)", type: "number", default: 2, min: 0.1, max: 100 },
+  { key: "filtreFlux", name: "N'acheter que sur flux fort", type: "boolean", default: false },
+  { key: "stopAtr", name: "Stop suiveur (× ATR 14, 0 = sans)", type: "number", default: 0, min: 0, max: 20 },
+  { key: "adxEntree", name: "Achat si ADX 14 ≥ (0 = sans)", type: "number", default: 0, min: 0, max: 100 },
+  { key: "regimeBtc", name: "Garde-fou de régime : référence > EMA (bougies, 0 = sans)", type: "number", default: REGIME_TESTE, min: 0, max: 1000 },
+];
+
 export const stratAxis: IndicatorDef = {
   id: "stratAxis",
   name: "AXIS",
@@ -942,23 +979,8 @@ export const stratAxis: IndicatorDef = {
   auxFacultatives: ["oi", "refClose"],
   amorceBougies: AMORCE_AXIS,
   inputs: [
-    { key: "seuil", name: "Achat si score ≥", type: "number", default: 5, min: 1, max: 6 },
-    { key: "seuilVente", name: "Vente si score ≤ −", type: "number", default: 4, min: 1, max: 6 },
-    { key: "emaTendance", name: "EMA de tendance", type: "number", default: 200, min: 2 },
-    { key: "emaRapide", name: "EMA rapide", type: "number", default: 20, min: 1 },
-    { key: "emaLente", name: "EMA lente", type: "number", default: 50, min: 2 },
-    { key: "stPeriode", name: "Période Supertrend", type: "number", default: 10, min: 1 },
-    { key: "stMult", name: "Multiplicateur Supertrend", type: "number", default: 3, min: 0.5 },
-    { key: "seuilAdx", name: "Seuil ADX", type: "number", default: 20, min: 5, max: 60 },
-    { key: "rvolPeriode", name: "Volume moyen sur (bougies)", type: "number", default: 20, min: 2, max: 500 },
-    { key: "seuilRvol", name: "Flux fort si volume ≥ × moyen", type: "number", default: 1.5, min: 1, max: 20 },
-    { key: "seuilGros", name: "Gros mouvement si volume ≥ × moyen", type: "number", default: 3, min: 1, max: 50 },
-    { key: "oiBougies", name: "Variation d'OI sur (bougies)", type: "number", default: 6, min: 1, max: 200 },
-    { key: "seuilOi", name: "OI significatif si |Δ| ≥ (%)", type: "number", default: 2, min: 0.1, max: 100 },
-    { key: "filtreFlux", name: "N'acheter que sur flux fort", type: "boolean", default: false },
-    { key: "stopAtr", name: "Stop suiveur (× ATR 14, 0 = sans)", type: "number", default: 0, min: 0, max: 20 },
-    { key: "adxEntree", name: "Achat si ADX 14 ≥ (0 = sans)", type: "number", default: 0, min: 0, max: 100 },
-    { key: "regimeBtc", name: "Garde-fou de régime : référence > EMA (bougies, 0 = sans)", type: "number", default: REGIME_TESTE, min: 0, max: 1000 },
+    ...ENTREES_AXIS_COMMUNES,
+    { key: "repliConfirme", name: "Achat sur repli et vente confirmée", type: "boolean", default: false },
   ],
   outputs: [
     { key: "prixSignal", name: "Prix d'achat", style: "line" },
@@ -985,7 +1007,7 @@ export const stratAxis: IndicatorDef = {
       const achat = sens > 0;
       const valeur = achat ? c.low : c.high;
       // Sans delta taker, le sens vient du corps seul : population hors de la mesure.
-      const mesure = f.delta === undefined ? NON_MESURE : achat ? textes.fortAchat : textes.forteVente;
+      const mesure = coeur.repliConfirme || f.delta === undefined ? NON_MESURE : achat ? textes.fortAchat : textes.forteVente;
       marqueurs.push({
         idx,
         valeur,
@@ -1025,7 +1047,11 @@ enregistrerSpecStrategie({
   name: "AXIS",
   inputsStrategie: stratAxis.inputs,
   position: positionAxis,
-  libelles: () => ({
+  libelles: (params) => params.repliConfirme === true ? {
+    long: "AXIS sur repli non validé · clôture en baisse avec confluence acheteuse",
+    short: "AXIS ne vend jamais à découvert",
+    sortie: "Deux clôtures vendeuses, six votes vendeurs ou stop suiveur",
+  } : ({
     long: "AXIS : score de confluence ≥ seuil et close au-dessus de l'EMA de tendance",
     short: "AXIS ne vend jamais à découvert",
     sortie: "AXIS : score ≤ −seuil de vente (ou stop suiveur si réglé)",

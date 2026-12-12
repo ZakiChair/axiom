@@ -1,0 +1,71 @@
+.axiom-menu-mobile.axiom-strategies {
+  --selection: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --hover: color-mix(in srgb, var(--text) 6%, var(--surface));
+  font: 13px/1.4 var(--font-display);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.axiom-toolbar .axiom-strategies {
+  right: -72px;
+  width: 410px;
+  max-height: min(74dvh, 700px);
+}
+.axiom-strategies .catalogue-recherche { flex: none; }
+.axiom-strategies .strategies-contenu {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 6px 6px;
+}
+.axiom-strategies :is(button, select, input):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.axiom-strategies .strategie-active {
+  margin: 2px 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface) 46%, var(--bg));
+}
+.strategie-active > div:first-child > span:first-child { color: var(--text); font-weight: 570; }
+.strategie-active > div:first-child button {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+}
+.strategie-active label span { white-space: normal; }
+.strategie-active input[type=number] { min-width: 70px; }
+.axiom-strategies [data-item-strategie] {
+  padding: 9px 10px;
+  border-radius: 7px;
+  min-height: 37px;
+  font-size: 13px;
+}
+.axiom-strategies [data-item-strategie] small {
+  display: block;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  margin-top: 2px;
+  white-space: normal;
+}
+.axiom-strategies [data-item-strategie] > span:first-child { font-size: 17px; line-height: 1; }
+.axis-mode { padding: 0 12px 10px; }
+.axis-choix { display: flex; padding: 3px; gap: 3px; border-radius: 8px; background: var(--bg); margin-bottom: 11px; }
+.axis-choix button { flex: 1; font-weight: 570; min-height: 30px; border-radius: 6px; color: var(--text-dim); }
+.axiom-strategies .axis-choix button[aria-pressed=true] { color: var(--accent); background: var(--selection); }
+.axis-mode p { display: flex; align-items: baseline; margin: 5px 0; font-size: 12.5px; white-space: normal; }
+.axis-mode p b { color: var(--up); min-width: 76px; font-weight: 590; }
+.axis-mode p + p b { color: var(--down); }
+.axis-mode small { display: block; color: var(--text-dim); font-size: 11.5px; line-height: 1.45; white-space: normal; }
+.axis-mode .axis-dernier { display: flex; justify-content: center; align-items: center; gap: 6px; color: var(--accent); width: 100%; min-height: 30px; margin-top: 8px; border: 1px solid var(--border); border-radius: 6px; font-weight: 540; font-size: 12px; }
+.axiom-mobile .axiom-strategies :is(button, [data-item-strategie]) { min-height: 44px; }
+.axiom-mobile .axiom-strategies .strategie-active > div:first-child button { min-width: 40px; }
+.axiom-mobile .axis-mode p b { min-width: 68px; }

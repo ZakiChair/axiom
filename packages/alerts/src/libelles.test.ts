@@ -52,6 +52,17 @@ describe("decrireAlerte — AXIS et AXIS S/R, au caractère près", () => {
     expect(libelle(seuil("stratAxis", "etat", "<", 1), "4h")).toBe("AXIS test 4h ≈ EMA 200 seule · signal de vente");
   });
 
+  it("distingue les alertes sur repli des résultats de la stratégie classique", () => {
+    const ancienne = seuil("stratAxis", "etat", ">=", 1);
+    Reflect.deleteProperty(ancienne, "params");
+    expect(libelle(ancienne, "4h")).toEqual(libelle(seuil("stratAxis", "etat", ">=", 1), "4h"));
+    for (const unite of ["4h", "1h", undefined] as const) {
+      const p = { repliConfirme: true };
+      expect(libelle(seuil("stratAxis", "etat", ">=", 1, p), unite)).toBe("AXIS sur repli non validé · signal d'achat");
+      expect(libelle(seuil("stratAxis", "etat", "<", 1, p), unite)).toBe("AXIS sur repli non validé · signal de vente");
+    }
+  });
+
   it("« hors test » suit la règle du graphe : stop, filtre ADX, régime hors de 0 et de la valeur testée, marge S/R", () => {
     const statut = (id: string, params: Params): string => libelle(seuil(id, "etat", ">=", 1, params), "4h").split(" · ")[0]!;
     expect(statut("stratAxis", {})).toBe("AXIS test 4h ≈ EMA 200 seule");

@@ -1,0 +1,389 @@
+/* Les menus mobiles sont portés dans le document, hors de .axiom-app. */
+:is(.axiom-fonctions, .axiom-palette-dialog, .axiom-indicateurs) {
+  --selection: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --hover: color-mix(in srgb, var(--text) 6%, var(--surface));
+  color: var(--text);
+  background: var(--surface);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+  text-align: left;
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 52px #0005;
+  border-radius: 12px;
+}
+:is(.axiom-fonctions, .axiom-palette-dialog, .axiom-indicateurs) :is(button, select, a, summary):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.catalogue-recherche {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 17px;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+}
+.catalogue-recherche:focus-within { border-bottom-color: var(--accent); }
+.catalogue-recherche:focus-within svg { color: var(--accent); }
+.catalogue-recherche input {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  font-size: 14px;
+}
+.catalogue-recherche input::placeholder { color: var(--text-dim); }
+.axiom-app .catalogue-recherche input:focus, .axiom-mobile .catalogue-recherche input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.catalogue-recherche [role=status] { font-size: 12px; }
+.catalogue-groupe {
+  padding: 12px 10px 6px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+.catalogue-vide { padding: 32px 15px; text-align: center; color: var(--text-dim); }
+.catalogue-aide {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  border-top: 1px solid var(--border);
+  padding: 10px 16px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.catalogue-aide kbd, .palette-touche {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 5px;
+  color: var(--n-300);
+  background: var(--bg);
+  font-family: inherit;
+  font-size: 11px;
+}
+.catalogue-aide kbd + kbd { margin-left: 3px; }
+:is(.fonctions-familles,.fonctions-liste,.palette-liste,.palette-aide,.indicateurs-actifs,.indicateurs-catalogue) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* Fonctions */
+.axiom-toolbar .terminal-nav .axiom-menu-mobile.axiom-fonctions, .axiom-mobile .axiom-menu-mobile.axiom-fonctions {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.axiom-toolbar .terminal-nav .axiom-menu-mobile.axiom-fonctions {
+  width: min(655px, 100vw - 202px);
+  height: min(620px, 100dvh - 156px);
+  max-height: none;
+  margin-top: 8px;
+}
+.axiom-fonctions .fonctions-contenu {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.fonctions-familles {
+  flex: none;
+  width: 212px;
+  padding: 10px 8px;
+  background: color-mix(in srgb, var(--bg) 56%, var(--surface));
+  border-right: 1px solid var(--border);
+}
+.fonctions-familles > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 9px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 520;
+  color: var(--n-300);
+}
+.fonctions-liste {
+  flex: 1;
+  padding: 0 7px 8px;
+  scroll-padding-block: 6px;
+}
+.fonctions-liste > div + div { margin-top: 7px; border-top: 1px solid var(--border); }
+.axiom-menu-mobile .fonctions-liste button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 37px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.fonctions-liste button > span:first-child, .palette-code {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 11.5px;
+  letter-spacing: .025em;
+}
+.fonctions-liste button > span:nth-child(2) { flex: 1; }
+.fonctions-liste .axiom-badge {
+  text-transform: none;
+  font-size: 10px;
+  padding: 1px 6px;
+  letter-spacing: 0;
+  border-radius: 5px;
+  font-weight: 550;
+}
+.fonctions-liste .axiom-badge.text-accent { background: var(--selection); border-color: transparent; }
+.axiom-fonctions .fonctions-liste button:is(:focus-visible,:active) { background: var(--selection); }
+.axiom-mobile .catalogue-recherche { padding-inline: 12px; gap: 8px; }
+.axiom-mobile .catalogue-recherche [role=status] span { display: none; }
+.axiom-mobile .fonctions-contenu { flex-direction: column; }
+.axiom-mobile .fonctions-contenu select, .axiom-mobile .palette-filtres select {
+  margin: 8px 12px 4px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 7px;
+}
+.axiom-mobile .fonctions-liste button {
+  min-height: 46px;
+  display: grid;
+  gap: 4px 6px;
+  grid-template-columns: 62px 1fr;
+  padding-inline: 8px;
+}
+.axiom-mobile .fonctions-liste button > .axiom-badge { grid-column: 2; justify-self: start; }
+
+/* Palette et aide */
+.axiom-palette { padding-top: min(12dvh, 120px); }
+.axiom-palette .axiom-palette-dialog {
+  width: min(680px, 94vw);
+  max-height: min(76dvh, 688px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.axiom-palette-dialog .catalogue-recherche { padding-right: 12px; min-height: 55px; flex-shrink: 0; }
+.axiom-palette-dialog .catalogue-recherche button {
+  min-width: 30px;
+  min-height: 32px;
+  border-radius: 6px;
+}
+.axiom-palette-dialog .catalogue-recherche button:hover { color: var(--text); background: var(--hover); }
+.palette-aide-bouton { border: 1px solid var(--border); font-weight: 600; }
+.palette-fermer { font-size: 22px; line-height: 1; }
+.palette-liste, .palette-aide { padding: 7px; }
+.palette-liste > button, .palette-aide > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 115px 1fr auto;
+  gap: 13px;
+  width: 100%;
+  min-height: 38px;
+  border-radius: 7px;
+  padding: 7px 11px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.palette-liste > button[aria-selected=true] { background: var(--selection); }
+.axiom-palette-categorie { font-size: 11px; color: var(--text-dim); }
+.palette-apercu {
+  flex: 1 0 150px;
+  overflow-wrap: anywhere;
+  color: var(--n-300);
+}
+.palette-filtres button:hover { color: var(--text); }
+.axiom-mobile .palette-filtres { padding: 0 0 6px; }
+.axiom-mobile .palette-filtres select { flex: 1; }
+.palette-aide > div { grid-template-columns: 138px 1fr; }
+.palette-aide > div:nth-child(even) { background: var(--hover); }
+.palette-touche { text-align: center; color: var(--accent); }
+.axiom-mobile .axiom-palette .axiom-palette-dialog { max-height: 100%; }
+.axiom-mobile .axiom-palette-dialog .catalogue-recherche { gap: 4px; padding-inline: 10px; }
+.axiom-mobile .axiom-palette-dialog .catalogue-recherche button { min-height: 40px; min-width: 36px; }
+.axiom-mobile .palette-liste > button, .axiom-mobile .palette-aide > div {
+  grid-template-columns: 28% 1fr;
+  gap: 8px;
+  min-height: 45px;
+  padding-inline: 6px;
+}
+
+/* Indicateurs : conserver visibles le catalogue et les réglages d'instance. */
+.axiom-toolbar .axiom-indicateurs {
+  width: min(744px, 100vw - 238px);
+  height: min(642px, 100dvh - 156px);
+  left: -116px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+.axiom-menu-mobile.axiom-indicateurs { overflow: hidden; }
+.indicateurs-onglets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.axiom-indicateurs .indicateurs-onglets > button, .axiom-indicateurs .indicateurs-filtres button, .palette-filtres button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-inline: 11px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 520;
+  line-height: 1.35;
+  min-height: 33px;
+  color: var(--n-300);
+}
+.axiom-indicateurs .indicateurs-onglets > .palette-fermer {
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 400;
+}
+.axiom-indicateurs :is(.indicateurs-onglets, .indicateurs-filtres) [aria-pressed=true], .palette-filtres button[aria-pressed=true] {
+  background: var(--selection);
+  color: var(--accent);
+}
+.axiom-indicateurs .indicateurs-corps {
+  display: grid;
+  grid-template-columns: minmax(224px, 39%) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1 1 0;
+}
+.indicateurs-actifs {
+  padding: 0 6px 7px;
+  background: color-mix(in srgb, var(--bg) 56%, var(--surface));
+  border-right: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.indicateurs-actifs > div { padding: 8px 0; border: none; }
+.indicateurs-actifs > div + div { border-top: 1px solid var(--border); }
+.indicateurs-actifs > div:last-child { max-height: none; overflow: visible; }
+.indicateurs-actifs .catalogue-groupe { padding-top: 6px; }
+.indicateurs-actifs summary { color: var(--n-300); font-size: 12px; }
+.indicateurs-actifs summary:hover { color: var(--accent); }
+.indicateurs-actifs input:not([type=checkbox]), .indicateurs-actifs select {
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.indicateurs-actifs label .truncate { white-space: normal; }
+.indicateur-actif {
+  display: flex;
+  align-items: center;
+  padding: 6px 4px 6px 10px;
+  font-size: 12.5px;
+}
+.indicateur-actif small { display: block; margin-top: 3px; color: var(--text-dim); font-size: 11px; }
+.indicateur-actif > button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 30px;
+  border-radius: 6px;
+}
+.indicateur-actif > button:last-child { font-size: 18px; }
+.indicateurs-choix { display: flex; flex-direction: column; min-height: 0; }
+.indicateurs-choix .catalogue-recherche input { height: 49px; font-size: 13px; }
+.indicateurs-filtres, .palette-filtres {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.axiom-indicateurs .indicateurs-filtres button, .palette-filtres button {
+  min-height: 28px;
+  padding-inline: 8px;
+  background: var(--hover);
+  font-size: 11.5px;
+}
+.indicateurs-filtres [role=status] { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+.indicateurs-catalogue { flex: 1; padding: 5px 7px; }
+.indicateurs-catalogue > div + div { border-top: 1px solid var(--border); padding-top: 5px; }
+.indicateurs-catalogue .catalogue-groupe {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 7px;
+  padding-block: 9px;
+  font-size: 11px;
+}
+.indicateurs-catalogue button[data-item-indicateur] {
+  font-size: 13px;
+  line-height: 1.4;
+  min-height: 35px;
+  flex-shrink: 1;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.indicateurs-catalogue button[data-item-indicateur]:disabled { opacity: 1; color: var(--text-dim); }
+.indicateurs-catalogue button[data-item-indicateur] + button {
+  min-width: 34px;
+  min-height: 34px;
+  font-size: 17px;
+}
+.indicateur-ajout { font-size: 18px; line-height: 1; color: var(--accent); }
+.indicateur-position { font-size: 11px; color: var(--text-dim); }
+.axiom-mobile .indicateurs-onglets > button { flex: 1; }
+.axiom-mobile .axiom-indicateurs .indicateurs-corps { display: flex; flex-direction: column; }
+.axiom-mobile .indicateurs-actifs {
+  max-height: min(42%, 275px);
+  border: none;
+  border-bottom: 1px solid var(--border);
+}
+.axiom-mobile .indicateurs-choix { flex: 1; }
+.axiom-mobile .indicateurs-filtres { gap: 4px; padding: 6px; }
+.axiom-mobile .indicateurs-filtres button { padding-inline: 5px; }
+.axiom-mobile .axiom-indicateurs :is(button,summary) { min-height: 42px; }
+.axiom-mobile .axiom-indicateurs .indicateurs-catalogue button { min-height: 44px; }
+.axiom-mobile .indicateurs-onglets { padding-block: 4px; }
+.axiom-mobile .axiom-indicateurs { container: menu-indicateurs / size; }
+/* En paysage les deux colonnes évitent de pousser la recherche sous le clavier. */
+@container menu-indicateurs (width >= 622px) {
+  .axiom-mobile .axiom-indicateurs .indicateurs-corps { display: grid; }
+  .axiom-mobile .indicateurs-actifs { max-height: none; border-bottom: 0; border-right: 1px solid var(--border); }
+}
+@container menu-indicateurs (height < 535px) and (width < 622px) {
+  .axiom-mobile .axiom-indicateurs .indicateurs-corps { overflow-y: auto; }
+  .axiom-mobile .indicateurs-actifs { flex: none; max-height: none; overflow: visible; }
+  .axiom-mobile .indicateurs-choix { flex: none; min-height: 100%; }
+  .axiom-mobile .indicateurs-choix > :first-child { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+  .axiom-mobile .indicateurs-catalogue { flex: none; overflow: visible; }
+}
+.axiom-indicateurs .indicateurs-catalogue .catalogue-groupe:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.indicateurs-catalogue .catalogue-groupe:disabled svg { display: none; }
+.axiom-indicateurs .indicateurs-choix .palette-fermer { font-size: 20px; }
+/* Le glyphe pleine chasse du bouton d’enregistrement manque dans Inter. */
+.indicateurs-actifs > div:last-child > div:last-child input[placeholder] + button { font-size: 0; }
+.indicateurs-actifs > div:last-child > div:last-child input[placeholder] + button::before { content: "+"; font-size: 19px; }

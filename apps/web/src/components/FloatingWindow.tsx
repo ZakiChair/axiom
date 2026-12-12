@@ -27,6 +27,14 @@ import {
 import { couleurAffichable } from "../store/compare";
 import { LARGEUR_MNEMONIQUE } from "./ui";
 import { useMobileLayout } from "../hooks/useMobileLayout";
+import "./functions-windows.css";
+
+function icone(trace: string) {
+  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d={trace} />
+  </svg>;
+}
 
 /** Une seule fenêtre au téléphone ; départage stable aussi les anciens z égaux. */
 export function fenetreMobileActive(windows: Record<string, EtatFenetre>): string | null {
@@ -67,11 +75,16 @@ export function FloatingWindow({ id, title, mnemonic, children }: FloatingWindow
   const symbolGroupe = useStore(windowManagerStore, (s) =>
     etat?.groupColor ? s.groupSymbols[etat.groupColor] : undefined,
   );
-  const activeMobile = useStore(windowManagerStore, (s) => mobile ? fenetreMobileActive(s.windows) : null);
+  const active = useStore(windowManagerStore, (s) => s.windows[id]?.open && fenetreMobileActive(s.windows) === id);
   const rootRef = useRef<HTMLDivElement>(null);
-  const masqueeMobile = mobile && activeMobile !== id;
+  const masqueeMobile = mobile && !active;
   const [menuGroupeOuvert, setMenuGroupeOuvert] = useState(false);
   const groupeRef = useRef<HTMLDivElement>(null);
+  const liaisonRef = useRef<HTMLButtonElement>(null);
+  const fermerGroupes = () => {
+    setMenuGroupeOuvert(false);
+    liaisonRef.current?.focus();
+  };
 
   // Garder le contenu monté conserve les brouillons et onglets lorsqu'on change
   // de fenêtre ou revient au graphique sur mobile ; inert retire en même temps
@@ -88,7 +101,10 @@ export function FloatingWindow({ id, title, mnemonic, children }: FloatingWindow
       if (!groupeRef.current?.contains(e.target as Node)) setMenuGroupeOuvert(false);
     };
     const surEchap = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuGroupeOuvert(false);
+      if (e.key === "Escape") {
+        e.preventDefault(); // Ne pas réduire aussi la fenêtre via le raccourci global.
+        fermerGroupes();
+      }
     };
     document.addEventListener("mousedown", surClic);
     document.addEventListener("keydown", surEchap);
@@ -243,6 +259,7 @@ export function FloatingWindow({ id, title, mnemonic, children }: FloatingWindow
     <div
       ref={rootRef}
       data-window-id={id}
+      data-active={active}
       role="complementary"
       aria-label={title}
       aria-hidden={masqueeMobile || undefined}
@@ -264,98 +281,66 @@ export function FloatingWindow({ id, title, mnemonic, children }: FloatingWindow
         height: etat.height,
         zIndex: etat.z,
       }}
-      className="axiom-floating-window flex min-h-0 min-w-0 flex-col rounded border border-border bg-surface shadow-2xl"
+      className="axiom-floating-window flex min-h-0 min-w-0 flex-col border bg-surface"
     >
       <header
         onPointerDown={demarrerDrag}
         onDoubleClick={doubleClicEntete}
-        className="axiom-window-header flex shrink-0 cursor-move items-center justify-between gap-2 rounded-t border-b border-border bg-bg px-2 py-1.5"
+        className="axiom-window-header flex shrink-0 items-center justify-between"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <span className={`${LARGEUR_MNEMONIQUE} shrink-0 text-[10px] font-semibold uppercase tracking-wider text-text-dim`}>
-            {mnemonic}
-          </span>
-          <span className="truncate text-xs font-medium text-text">{title}</span>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className={`${LARGEUR_MNEMONIQUE} shrink-0`}>{mnemonic}</span>
+          <span className="truncate" title={title}>{title}</span>
         </div>
-        <div ref={groupeRef} className="relative flex shrink-0 items-center gap-1" data-no-drag>
+        <div className="axiom-window-tools" data-no-drag>
           {etat.groupColor && symbolGroupe && (
-            <span
-              className="rounded border border-border/70 bg-surface px-1 py-0.5 font-mono text-[9px] text-text-dim"
-              title={`Symbole synchronisé sur le groupe ${libelleGroupeCouleur(etat.groupColor) ?? ""}`}
-            >
+            <span className="truncate" title={`Symbole synchronisé sur le groupe ${libelleGroupeCouleur(etat.groupColor) ?? ""} · ${symbolGroupe}`}>
               {symbolGroupe}
             </span>
           )}
-          <button
-            type="button"
-            title={
-              etat.groupColor
+          <div ref={groupeRef} className="axiom-window-link">
+            <button
+              type="button"
+              ref={liaisonRef}
+              aria-expanded={menuGroupeOuvert}
+              title={etat.groupColor
                 ? `Groupe de liaison ${libelleGroupeCouleur(etat.groupColor)} (cliquer pour changer)`
-                : "Couleur de groupe (lier les fenêtres A / B / C)"
-            }
-            onClick={() => setMenuGroupeOuvert((o) => !o)}
-            className="flex h-4 min-w-[16px] items-center justify-center rounded-full border border-border px-1 text-[9px] font-bold leading-none text-bg"
-            style={{ backgroundColor: etat.groupColor ? couleurAffichable(etat.groupColor) : "transparent" }}
-          >
-            {libelleGroupeCouleur(etat.groupColor) ?? ""}
+                : "Couleur de groupe (lier les fenêtres A / B / C / D)"}
+              onClick={() => setMenuGroupeOuvert((o) => !o)}
+              style={{ borderColor: etat.groupColor ? couleurAffichable(etat.groupColor) : undefined }}
+            >
+              {libelleGroupeCouleur(etat.groupColor) ?? icone("m10 14 4-4m-6 1-2 2a4 4 0 0 0 5.7 5.7l2-2m2.3-3.7 2-2a4 4 0 0 0-5.7-5.7l-2 2")}
+            </button>
+            {menuGroupeOuvert && (
+              <div className="axiom-window-groups" role="group" aria-label="Lier les fenêtres">
+                <span>Lier les fenêtres</span>
+                <button type="button" title="Aucun groupe" aria-pressed={!etat.groupColor}
+                  onClick={() => { windowManagerStore.getState().setGroup(id, null); fermerGroupes(); }}>
+                  {icone("M5 5l14 14M7 11l-2 2a4 4 0 0 0 6 6l2-2m4-4 2-2a4 4 0 0 0-6-6l-2 2")}
+                </button>
+                {GROUP_PALETTE.map((couleur) => {
+                  const lettre = libelleGroupeCouleur(couleur) ?? "";
+                  return (
+                    <button key={couleur} type="button" title={`Groupe ${lettre}`}
+                      aria-label={`Groupe ${lettre}`} aria-pressed={etat.groupColor === couleur}
+                      onClick={() => { windowManagerStore.getState().setGroup(id, couleur); fermerGroupes(); }}
+                      style={{ borderColor: couleurAffichable(couleur) }}>
+                      {lettre}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <button type="button" title="Réduire" onClick={() => windowManagerStore.getState().minimizeWindow(id)}>
+            {icone("M5 17h14")}
           </button>
-          {menuGroupeOuvert && (
-            <div className="axiom-window-groups absolute right-0 top-5 z-10 flex gap-1 rounded border border-border bg-surface p-1 shadow-xl">
-              <button
-                type="button"
-                title="Aucun groupe"
-                onClick={() => {
-                  windowManagerStore.getState().setGroup(id, null);
-                  setMenuGroupeOuvert(false);
-                }}
-                className="flex h-4 w-4 items-center justify-center rounded-full border border-border text-[9px] text-text-dim"
-              >
-                ×
-              </button>
-              {GROUP_PALETTE.map((couleur) => {
-                const lettre = libelleGroupeCouleur(couleur) ?? "";
-                return (
-                  <button
-                    key={couleur}
-                    type="button"
-                    aria-label={`Groupe ${couleur}`}
-                    title={`Groupe ${lettre}`}
-                    onClick={() => {
-                      windowManagerStore.getState().setGroup(id, couleur);
-                      setMenuGroupeOuvert(false);
-                    }}
-                    className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold leading-none text-bg"
-                    style={{ backgroundColor: couleurAffichable(couleur) }}
-                  >
-                    {lettre}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <button
-            type="button"
-            title="Réduire"
-            onClick={() => windowManagerStore.getState().minimizeWindow(id)}
-            className="rounded px-1 text-xs leading-none text-text-dim hover:bg-bg hover:text-text"
-          >
-            —
-          </button>
-          {!mobile && <button
-            type="button"
-            title="Maximiser / Restaurer"
-            onClick={basculerMaximiser}
-            className="rounded px-1 text-xs leading-none text-text-dim hover:bg-bg hover:text-text"
-          >
-            ▢
+          {!mobile && <button type="button" title="Maximiser / Restaurer"
+            aria-label={etat.preSnapGeometry ? "Restaurer" : "Maximiser"} onClick={basculerMaximiser}>
+            {icone(etat.preSnapGeometry ? "M9 8V5h10v10h-3M5 9h10v10H5z" : "M5 5h14v14H5z")}
           </button>}
-          <button
-            type="button"
-            title="Fermer"
-            onClick={() => windowManagerStore.getState().closeWindow(id)}
-            className="rounded px-1 text-xs leading-none text-text-dim hover:bg-bg hover:text-text"
-          >
-            ✕
+          <button type="button" title="Fermer" onClick={() => windowManagerStore.getState().closeWindow(id)}>
+            {icone("M5 5l14 14M19 5 5 19")}
           </button>
         </div>
       </header>
@@ -363,9 +348,9 @@ export function FloatingWindow({ id, title, mnemonic, children }: FloatingWindow
           bloc où flex-1 était inerte, source de doubles ascenseurs). Convention :
           fenêtre défilante = corps `px-4 py-3` nu ; géométrie fixe = corps
           `flex min-h-0 flex-1 flex-col px-4 py-3`. */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">{children}</div>
+      <div className="axiom-window-body flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">{children}</div>
       {!mobile && POIGNEES.map((p) => (
-        <div key={p.id} onPointerDown={demarrerResize(p)} className={`absolute ${p.className}`} />
+        <div key={p.id} onPointerDown={demarrerResize(p)} className={`absolute touch-none ${p.className}`} />
       ))}
     </div>
   );

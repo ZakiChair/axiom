@@ -96,6 +96,7 @@ import {
   retournementsAxis,
   signauxAxis,
   stratAxis,
+  ENTREES_AXIS_COMMUNES,
   textesAxis,
   votesAxis,
   type FluxBougie,
@@ -811,7 +812,7 @@ export const stratAxisSr: IndicatorDef = {
   auxFacultatives: ["oi", "refClose"],
   amorceBougies: AMORCE_AXIS_SR,
   inputs: [
-    ...stratAxis.inputs,
+    ...ENTREES_AXIS_COMMUNES,
     { key: "pivotSr", name: "Pivots S/R (bougies gauche/droite)", type: "number", default: PIVOT_SR_DEFAUT, min: 2, max: 50 },
     { key: "zoneSrAtr", name: "Largeur de zone S/R (× ATR 14)", type: "number", default: ZONE_SR_ATR_DEFAUT, min: 0.1, max: 5 },
     { key: "maxZonesSr", name: "Zones faibles tracées (0 = aucune zone)", type: "number", default: MAX_ZONES_SR_DEFAUT, min: 0, max: 12 },

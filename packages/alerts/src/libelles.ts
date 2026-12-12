@@ -47,6 +47,7 @@ function nomSortie(c: CondIndicateur, cle: string): string {
  * stop suiveur, filtre ADX, régime hors de 0 et de la valeur testée, marge S/R d'AXIS S/R.
  */
 function statutEtat(c: CondIndicateur, unite: AlertDef["timeframe"]): string {
+  if (c.indicateurId === "stratAxis" && c.params?.repliConfirme === true) return "sur repli non validé";
   if (unite === undefined) return `${NON_MESURE} hors 4h`;
   const idef = getIndicator(c.indicateurId);
   const p = idef ? resolveParams(idef, c.params) : c.params;

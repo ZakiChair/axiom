@@ -1908,6 +1908,61 @@ describe("cas de référence BTCUSDT 4h : signal daté au retour, composites à 
     vi.spyOn(Date, "now").mockImplementation(() => horloge);
   });
 
+  it.each([
+    { sens: "achat", i: ACHAT, closed: undefined, condition: AXIS_ACHAT, seuil: 5 },
+    { sens: "vente", i: VENTE, closed: false, condition: AXIS_VENTE, seuil: -4 },
+  ])("AXIS $sens : la bougie suivante confirme la clôture sans dernier tick (closed=$closed)", ({ i, closed, condition, seuil }) => {
+    const defEtat = def4h("etat", condition);
+    const defScore = def4h("score", { ...condition, output: "score", valeur: seuil });
+    const composite = def4h("composite", {
+      type: "composite",
+      conditions: [condition, { type: "prix-croise", niveau: 1, sens: "hausse" }],
+    });
+    alertsStore.setState({ defs: [defEtat, defScore, composite] });
+    ouvrirApres(i - 1);
+    stop = demarrerAlertes();
+    lotsEvalues.length = 0;
+
+    // Le prix du signal est déjà atteint, mais aucun tick de clôture n'est reçu.
+    const signal = { ...F[i]! };
+    if (closed === undefined) delete signal.closed;
+    else signal.closed = closed;
+    const marche = marketStore.getState();
+    marche.upsertCandle(Object.freeze(signal));
+    expect(lotsEvalues).toEqual([]);
+    expect(alertsStore.getState().journal).toHaveLength(0);
+
+    // Seule l'ouverture d'une bougie ultérieure établit que la précédente est terminée.
+    horloge = F[i]!.time + H4 + 2_000;
+    const suivante = tampon(i).at(-1)!;
+    marche.upsertCandle(suivante);
+    expect(marketStore.getState().candles[i]).toBe(signal);
+    expect(signal.closed).toBe(closed);
+    expect(alertsStore.getState().journal.map((d) => d.alertId).sort()).toEqual(["composite", "etat", "score"]);
+
+    // Ni le prochain tick ni un rattrapage fournissant enfin closed:true ne rejouent le signal.
+    marche.upsertCandle({ ...suivante, close: suivante.open * 1.001 });
+    marche.setCandles(tampon(i));
+    expect(lotsEvalues).toEqual([["etat", "score"], ["composite"]]);
+    expect(alertsStore.getState().journal).toHaveLength(3);
+  });
+
+  it("deux mises à jour du même instant ne confirment pas la clôture", () => {
+    alertsStore.setState({ defs: [
+      def4h("etat", AXIS_ACHAT),
+      def4h("score", { ...AXIS_ACHAT, output: "score", valeur: 5 }),
+    ] });
+    ouvrirApres(ACHAT - 1);
+    stop = demarrerAlertes();
+    lotsEvalues.length = 0;
+    const live = { ...F[ACHAT]!, closed: false };
+    marketStore.getState().setCandles([...F.slice(0, ACHAT), live, { ...live, close: live.open }]);
+    expect(lotsEvalues).toEqual([]);
+    expect(alertsStore.getState().journal).toHaveLength(0);
+    marketStore.getState().setCandles(F.slice(0, ACHAT + 1));
+    expect(alertsStore.getState().journal.map((d) => d.alertId).sort()).toEqual(["etat", "score"]);
+  });
+
   describe("ouvertureSignal — la bougie où un seuil d'indicateur est devenu vrai", () => {
     const jusqua = (i: number) => ({ candles: F.slice(0, i + 1) });
 

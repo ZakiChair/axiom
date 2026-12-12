@@ -140,6 +140,10 @@ export function computeKey(defId: string, params: IndicatorParams): string {
  */
 export function formatInstanceLabel(def: IndicatorDef, params: IndicatorParams): string {
   const resolus = resolveParams(def, params);
+  const nom = def.id === "stratAxis" && resolus.repliConfirme === true ? "AXIS · Sur repli" : def.name;
+  // Une instance complète aux réglages usuels n'a pas besoin d'une suite de seize nombres.
+  if (def.id === "stratAxis" && "seuil" in params && def.inputs.every(i =>
+    i.key === "repliConfirme" || resolus[i.key] === i.default)) return nom + suffixeUnite(params);
   const parts: string[] = [];
   for (const input of def.inputs) {
     if (!(input.key in params)) continue;
@@ -149,7 +153,7 @@ export function formatInstanceLabel(def: IndicatorDef, params: IndicatorParams):
   }
   // Suffixe « [4h] » d'une instance calculée sur une unité supérieure (SUG-1) : la liste
   // « Actifs » des menus et les légendes du graphe la distinguent ainsi de l'instance native.
-  return `${parts.length > 0 ? `${def.name} (${parts.join(", ")})` : def.name}${suffixeUnite(params)}`;
+  return `${parts.length > 0 ? `${nom} (${parts.join(", ")})` : nom}${suffixeUnite(params)}`;
 }
 
 /** Rend `base` unique vis-à-vis de `used` en suffixant « -2 », « -3 »… si besoin. */

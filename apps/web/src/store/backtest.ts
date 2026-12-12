@@ -252,6 +252,13 @@ function indFixe(
   };
 }
 
+const AXIS_REPLI: OperandeSpec = {
+  id: "stratAxis:etat:repli",
+  label: "AXIS sur repli (état, expérimental)",
+  categorie: "indicateur",
+  make: () => ({ type: "indicateur", indicateurId: "stratAxis", params: { repliConfirme: true }, output: "etat" }),
+};
+
 /** Catalogue curé des opérandes proposés dans le builder. */
 export const CATALOGUE_OPERANDES: OperandeSpec[] = [
   prix("close", "Prix (close)"),
@@ -283,6 +290,7 @@ export const CATALOGUE_OPERANDES: OperandeSpec[] = [
   // s'applique dans le BT : la fenêtre charge la série de référence
   // (`chargerRefCloseBacktest`).
   indFixe("stratAxis", "etat", "AXIS (état : 1 acheté, 0 à plat)", {}),
+  AXIS_REPLI,
   indFixe("stratAxis", "score", "AXIS (score −6 à +6)", {}),
   indFixe("stratAxisSr", "etat", "AXIS S/R (état : 1 acheté, 0 à plat)", {}),
   indFixe("stratAxisSr", "score", "AXIS S/R (score −6 à +6)", {}),
@@ -299,6 +307,7 @@ export function specParId(id: string): OperandeSpec | undefined {
 export function decrireOperande(op: Operande): { specId: string; param?: number } {
   if (op.type === "prix") return { specId: `prix:${op.champ}` };
   if (op.type === "constante") return { specId: "constante" };
+  if (op.indicateurId === "stratAxis" && op.output === "etat" && op.params?.repliConfirme === true) return { specId: AXIS_REPLI.id };
   const specId = `${op.indicateurId}:${op.output}`;
   const spec = specParId(specId);
   if (spec?.paramKey !== undefined) {
@@ -620,6 +629,18 @@ export const BUILTIN_STRATEGIES: StrategiePreset[] = [
     targetPct: null,
     reglesEntree: [{ type: "comparaison", gauche: axisEtat(), comparateur: ">=", droite: constante(1) }],
     reglesSortie: [{ type: "comparaison", gauche: axisEtat(), comparateur: "<=", droite: constante(0) }],
+    builtin: true,
+  },
+  {
+    id: "builtin:axis-repli",
+    name: "AXIS sur repli (4h) · expérimental",
+    tf: "4h",
+    direction: "long",
+    tailleFixe: 1000,
+    stopPct: null,
+    targetPct: null,
+    reglesEntree: [{ type: "comparaison", gauche: AXIS_REPLI.make(), comparateur: ">=", droite: constante(1) }],
+    reglesSortie: [{ type: "comparaison", gauche: AXIS_REPLI.make(), comparateur: "<=", droite: constante(0) }],
     builtin: true,
   },
   {

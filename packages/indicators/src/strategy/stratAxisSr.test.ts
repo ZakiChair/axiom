@@ -44,7 +44,7 @@ function resume(candlesEntree: Candle[], params: Record<string, number | boolean
 }
 
 describe("stratAxisSr — contrat et séparation d'avec stratAxis", () => {
-  it("enregistrée sous stratAxisSr (« AXIS S/R »), 23 inputs, 8 sorties dont 6 masquées, amorce de 3 000 bougies, tandis que stratAxis reste à 17 inputs, 4 sorties et 1 500 bougies", () => {
+  it("enregistrée sous stratAxisSr (« AXIS S/R »), 23 inputs, 8 sorties dont 6 masquées, amorce de 3 000 bougies, tandis que stratAxis reste à 18 inputs, 4 sorties et 1 500 bougies", () => {
     expect(getIndicator("stratAxisSr")).toBe(stratAxisSr);
     expect(stratAxisSr.name).toBe("AXIS S/R");
     expect(stratAxisSr.category).toBe("strategy");
@@ -58,8 +58,8 @@ describe("stratAxisSr — contrat et séparation d'avec stratAxis", () => {
     expect(supportsIndicatorTimeframe("stratAxisSr", "4h")).toBe(true);
     expect(specStrategie("stratAxisSr")?.position).toBe(positionAxisSr);
 
-    // stratAxis reste la version sans S/R (17 inputs, 4 sorties).
-    expect(stratAxis.inputs).toHaveLength(17);
+    // stratAxis reste la version sans S/R (18 inputs, 4 sorties).
+    expect(stratAxis.inputs).toHaveLength(18);
     expect(stratAxis.outputs).toHaveLength(4);
     expect(stratAxisSr.inputs).toHaveLength(23);
     expect(stratAxisSr.inputs.slice(-6)).toEqual([

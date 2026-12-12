@@ -16,6 +16,7 @@
  * changement — même patron que `store/theme` / `store/workspaces`, sans toucher à
  * `store/persist.ts` (hors périmètre). Pas de flux haute fréquence ici (BASSE fréq.).
  */
+import { vueCourbe } from "../lib/vueCourbe";
 import { createStore } from "zustand/vanilla";
 import { EXCHANGE_IDS, type ExchangeId, type Timeframe } from "@axiom/types";
 import { SUPPORTED_TIMEFRAMES, supportedTimeframesFor, timeframeProche } from "../data/adapters";
@@ -159,6 +160,7 @@ function hydrate(): Persisted {
     layout: "1", slots: DEFAULT_SLOTS, linked: false,
     syncTimeframe: false, syncViewport: false, syncCrosshair: true,
   };
+  if (vueCourbe) return base;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return base;
@@ -272,4 +274,4 @@ export const chartLayoutStore = createStore<ChartLayoutState>((set, get) => ({
 }));
 
 // Auto-sauvegarde (BASSE fréquence) — même patron que store/theme / store/workspaces.
-chartLayoutStore.subscribe((state) => persist(state));
+if (!vueCourbe) chartLayoutStore.subscribe((state) => persist(state));

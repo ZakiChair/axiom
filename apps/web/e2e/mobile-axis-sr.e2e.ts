@@ -324,13 +324,18 @@ test("l'infobulle suit l'en-tête à 320 px, en paysage, au bureau et sur une vu
   await attendreInfobulleSous(page, bandeau);
 
   // Mise en page de bureau : sous le bandeau aussi (à 36 px, il entamait la première rangée),
-  // sur une rangée puis, en vue étroite, sur deux.
+  // le sélecteur 24 h maintient désormais le bandeau sur une seule rangée à 800 px.
   await page.setViewportSize({ width: 1280, height: 900 });
   const bureau = await attendreInfobulleSous(page, bandeau);
   expect(bureau.infobulle).toBeGreaterThan(36);
   await page.setViewportSize({ width: 800, height: 900 });
   const bureauEtroit = await attendreInfobulleSous(page, bandeau);
-  expect(bureauEtroit.infobulle).toBeGreaterThan(bureau.infobulle);
+  expect(bureauEtroit.infobulle).toBe(bureau.infobulle);
+  const statistiques = page.getByRole("button", { name: "Statistiques sur 24 h" });
+  await statistiques.click();
+  await expect(page.getByText("Haut 24 h", { exact: true })).toBeVisible();
+  await statistiques.press("Escape");
+  await expect(page.getByText("Haut 24 h", { exact: true })).not.toBeVisible();
 
   // Vue secondaire d'une grille, au téléphone : son en-tête est plus haut que celui du bureau.
   await page.setViewportSize({ width: 390, height: 844 });

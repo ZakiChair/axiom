@@ -366,7 +366,7 @@ export class DepthHeatController {
   };
 
   /** Scroll/zoom/plage visible : invalider ET repeindre immédiatement (pas d'attente de frame). */
-  private readonly onViewport = (): void => {
+  readonly onViewport = (): void => {
     this.dirty = true;
     this.render();
   };

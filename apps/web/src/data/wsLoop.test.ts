@@ -128,3 +128,17 @@ describe("connectWsLoop", () => {
     expect(MockWebSocket.instances).toHaveLength(1);
   });
 });
+
+it("un refus synchrone de WebSocket conserve l'historique et permet la reconnexion", () => {
+  vi.stubGlobal("WebSocket", class { constructor() { throw new Error("Connexion refusée"); } });
+  const onReconnected = vi.fn();
+  const stop = connectWsLoop({ url: "wss://x", source: "test", onMessage: () => true, onReconnected });
+  vi.stubGlobal("WebSocket", MockWebSocket);
+  vi.advanceTimersByTime(1000);
+  expect(MockWebSocket.instances).toHaveLength(1);
+  dernière().déclencherOpen();
+  expect(onReconnected).toHaveBeenCalledTimes(1);
+  stop();
+  vi.advanceTimersByTime(60000);
+  expect(MockWebSocket.instances).toHaveLength(1);
+});

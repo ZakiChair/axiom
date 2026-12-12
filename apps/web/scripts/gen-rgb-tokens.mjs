@@ -13,9 +13,7 @@ const TOKENS = [
 
 const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf-8");
 const sansCommentaires = css.replace(/\/\*[\s\S]*?\*\//g, "");
-const themes = [":root", ':root[data-theme="bloomberg"]', ':root[data-theme="matrix"]',
-  ':root[data-theme="cute"]', ':root[data-theme="aurora"]'];
-
+const themes = [...sansCommentaires.matchAll(/:root\[data-theme="[a-z-]+"\](?=\s*\{)/g)].map((match) => match[0]);
 const hexVersRgb = (hex) => {
   const h = hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join("") : hex.slice(1);
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).join(" ");

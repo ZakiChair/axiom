@@ -13,8 +13,8 @@ import { describe, it, expect, vi } from "vitest";
 
 // Le thème : forme minimale (THEMES + getState().setTheme) + `subscribe` inerte pour les
 // modules chart importés plus bas (contrôleurs démarrés par effet de bord).
-vi.mock("../store/theme", () => ({
-  THEMES: ["dark", "bloomberg", "matrix", "cute", "aurora"] as const,
+vi.mock("../store/theme", async () => ({
+  ...await import("../store/themeCatalog"),
   themeStore: {
     getState: () => ({ theme: "dark", setTheme: () => {} }),
     subscribe: () => () => {},
@@ -419,9 +419,11 @@ describe("construireRegistre — commandes attendues présentes", () => {
     }
   });
 
-  it("expose les 11 timeframes et les 5 thèmes", () => {
+  it("expose les 11 timeframes et les 8 thèmes avec leurs noms lisibles", () => {
     expect(registre.filter((c) => c.categorie === "timeframe")).toHaveLength(11);
-    expect(registre.filter((c) => c.categorie === "theme")).toHaveLength(5);
+    const themes = registre.filter((c) => c.categorie === "theme");
+    expect(themes).toHaveLength(8);
+    expect(themes.map((c) => c.libelle)).toEqual(expect.arrayContaining(["Thème Brume", "Thème Océan", "Thème Ambre"]));
   });
 
   it("MACRO demande le tableau économique même après une courbe de taux", async () => {

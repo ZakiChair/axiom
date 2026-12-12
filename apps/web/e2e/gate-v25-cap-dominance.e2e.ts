@@ -185,7 +185,7 @@ test.describe("avec historique reconstruit", () => {
     await page.getByRole("combobox", { name: "Rechercher une paire" }).fill("TOTAL3");
     await page.getByRole("option", { name: /^TOTAL3\b/ }).click();
 
-    await expect(page.getByText("TOTAL3", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("TOTAL3", { exact: true })).toBeVisible();
     await expect(page.getByText("CoinMarketCap · daily", { exact: true })).toBeVisible();
     await expect.poll(() => appelsCmc).toBeGreaterThanOrEqual(4);
     expect(authorizationPresente).toBe(false);
@@ -202,20 +202,20 @@ test.describe("avec historique reconstruit", () => {
     for (const tf of ["1w", "1M", "3M", "6M", "12M", "1d"]) {
       const bouton = page.getByRole("button", { name: tf, exact: true });
       await bouton.click();
-      await expect(bouton).toHaveClass(/bg-emerald-500/);
+      await expect(bouton).toHaveAttribute("aria-pressed", "true");
     }
 
     await expect(page.getByRole("button", { name: "÷BTC" })).toBeVisible();
     await page.getByRole("button", { name: "÷BTC" }).click();
-    await expect(page.getByText("TOTAL3 / BTCUSDT", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("TOTAL3 / BTCUSDT", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Choisir l'actif de comparaison" }).click();
     await page.getByTitle("Comparer vs SOL").click();
-    await expect(page.getByText("TOTAL3 / SOLUSDT", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("TOTAL3 / SOLUSDT", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "÷SOL", exact: true }).click();
-    await expect(page.getByText("TOTAL3 / SOLUSDT", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("TOTAL3", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("TOTAL3 / SOLUSDT", { exact: true })).toHaveCount(0);
+    await expect(page.getByTitle("TOTAL3", { exact: true })).toBeVisible();
   });
 
   test("ajouter une dominance ajoute sa pastille ; la retirer la fait disparaître", async ({

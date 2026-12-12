@@ -16,6 +16,7 @@ export interface PairSearchProps {
   /** Comparaison : le moteur ne sait actuellement comparer que sur la source du graphe. */
   onPick?: (symbol: string) => void;
   placeholder?: string;
+  presets?: readonly string[];
 }
 
 export function sourceLabel(source: ExchangeId): string {
@@ -110,7 +111,7 @@ export function jambeCapitalisation(symbol: string): { exchange: SyntheticLegSou
   return estCapitalisationUsd(symbol) ? { exchange: "mcap", symbol } : null;
 }
 
-export function PairSearch({ onPick, placeholder = "Rechercher une paire" }: PairSearchProps = {}) {
+export function PairSearch({ onPick, presets, placeholder = "Rechercher une paire" }: PairSearchProps = {}) {
   const mobile = useMobileLayout();
   const champSourceRef = useRef<HTMLInputElement>(null);
   const champPortailRef = useRef<HTMLInputElement>(null);
@@ -282,7 +283,7 @@ export function PairSearch({ onPick, placeholder = "Rechercher une paire" }: Pai
           if (mobile && ignorerRetourFocus.current) { ignorerRetourFocus.current = false; return; }
           setOpen(true); refreshCatalog();
         }}
-        onClick={() => { if (mobile) setOpen(true); }}
+        onClick={() => setOpen(true)}
         onBlur={() => {
           window.clearTimeout(fermetureDifferee.current);
           if (!mobile) fermetureDifferee.current = window.setTimeout(() => {
@@ -298,12 +299,17 @@ export function PairSearch({ onPick, placeholder = "Rechercher une paire" }: Pai
         className={`rounded border px-2 py-1 text-xs ${syntheticOpen ? "border-emerald-500 bg-emerald-500 text-accent-ink" : "border-neutral-700 bg-neutral-900 text-neutral-300 hover:border-neutral-500"}`}>SYN</button>}
     </div>
 
-    {open && !syntheticOpen && (mobile || query.trim() || listeVisible || loading || error || catalog.unavailableSources.length > 0) && <PortailMobile fermer={fermerSansVider} retourFocus={champSourceRef} focusInitial={champPortailRef}><div className="axiom-menu-mobile absolute left-0 top-full z-30 mt-1 w-72 rounded border border-neutral-700 bg-neutral-900 shadow-lg">
+    {open && !syntheticOpen && (mobile || presets || query.trim() || listeVisible || loading || error || catalog.unavailableSources.length > 0) && <PortailMobile fermer={fermerSansVider} retourFocus={champSourceRef} focusInitial={champPortailRef}><div className="axiom-menu-mobile absolute left-0 top-full z-30 mt-1 w-72 rounded border border-neutral-700 bg-neutral-900 shadow-lg">
       <EnteteMenuMobile titre="Recherche d’actif" fermer={fermerTout} />
       {mobile && <input ref={champPortailRef} autoFocus value={query} onChange={(e) => { setQuery(e.target.value.toUpperCase()); setIndexActif(0); setError(null); }}
         onKeyDown={surToucheRecherche} role="combobox" aria-expanded={listeVisible} aria-autocomplete="list"
         aria-controls={listeVisible ? idListe : undefined} aria-activedescendant={listeVisible ? `${idListe}-opt-${indexActif}` : undefined}
         placeholder={placeholder} aria-label={libelleRecherche} autoComplete="off" spellCheck={false} className={`${CLASSES_CHAMP} my-2 w-full`} />}
+      {!query.trim() && presets && <div className="market-suggestions">
+        <span>Accès rapide</span>
+        {presets.map((preset) => <button key={preset} type="button" onMouseDown={e => e.preventDefault()}
+          onClick={() => choose(preset)}>{preset}</button>)}
+      </div>}
       {listeVisible && <ul ref={listeRef} id={idListe} role="listbox" aria-label="Résultats de paires" className="max-h-72 overflow-y-auto py-1">
         {matches.map((m, i) => <li key={`${m.kind}:${m.symbol}`} role="none"><button id={`${idListe}-opt-${i}`} data-idx={i} type="button" role="option" aria-selected={i === indexActif} title={titreSource(m)}
           onMouseDown={(e) => e.preventDefault()} onClick={() => choose(m)} onMouseEnter={() => setIndexActif(i)}

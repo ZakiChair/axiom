@@ -1,9 +1,7 @@
 /**
  * SidebarSection — en-tête uniforme des panneaux de la colonne droite, repliable.
  *
- * Harmonise le look des sections (Watchlist, Comparer, Dérivés, Masse monétaire) :
- * même eyebrow (libellé MAJUSCULE espacé), même padding, même séparateur, et un
- * emplacement d'action optionnel à droite (badge, bouton refresh, …).
+ * Titre, séparateur, action optionnelle et badge sont communs à toutes les sections.
  *
  * REPLIABLE (accordéon) : avec `collapsible`, l'en-tête devient cliquable (chevron
  * ▼/▶) et les enfants sont DÉMONTÉS quand la section est repliée. La Watchlist reste
@@ -18,13 +16,16 @@
  *
  * Tokens sémantiques uniquement (border/text-dim) => cohérent avec tous les thèmes.
  */
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { uiSectionsStore } from "../store/ui-sections";
+import "./watchlist.css";
 
 interface SidebarSectionProps {
-  /** Titre affiché en eyebrow (MAJUSCULES). */
+  /** Clé de persistance et titre par défaut. */
   title: string;
+  /** Permet de traduire le titre sans perdre l'état des espaces enregistrés. */
+  label?: string;
   /** Contenu optionnel aligné à droite de l'en-tête (badge, bouton…). Caché si replié. */
   action?: ReactNode;
   /** Corps de la section. */
@@ -44,6 +45,7 @@ interface SidebarSectionProps {
 
 export function SidebarSection({
   title,
+  label = title,
   action,
   children,
   grow = false,
@@ -54,46 +56,50 @@ export function SidebarSection({
   // État de pli lu dans le store (clé = titre) ; retombe sur `defaultOpen` si jamais (dé)plié.
   const open = useStore(uiSectionsStore, (s) => s.open[title] ?? defaultOpen);
   const isOpen = !collapsible || open;
+  const heading = useRef<HTMLButtonElement>(null);
+  const targeted = useStore(uiSectionsStore, (s) => s.target === title);
+  useEffect(() => {
+    if (!targeted) return;
+    const frame = requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "nearest" });
+      uiSectionsStore.setState({ target: null });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [targeted]);
 
   // Grandit pour remplir l'espace disponible si OUVERTE et `grow`, mais SANS jamais
   // passer sous son min-content (chrome + liste à hauteur minimale) : `flex-1` seul (pas
   // de `min-h-0`) garde ce plancher, donc le débordement part dans le scroll de l'aside
   // au lieu d'écraser la Watchlist à 0 ligne. Sinon la section épouse son contenu.
-  const sectionClass = `flex flex-col border-t border-border ${
+  const sectionClass = `axiom-side-section flex flex-col border-t border-border ${
     isOpen && grow ? "flex-1" : "shrink-0"
   }`;
 
   const titleNode = (
-    <span className="flex items-center gap-1.5">
+    <span className="axiom-side-title">
+      <span>{label}</span>
+      {badge != null && <span className="axiom-side-badge">{badge}</span>}
       {collapsible && (
-        <span aria-hidden className="w-2 text-[9px] leading-none text-text-dim">
-          {isOpen ? "▼" : "▶"}
-        </span>
-      )}
-      <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">
-        {title}
-      </span>
-      {badge != null && (
-        <span className="text-[10px] font-normal normal-case tracking-normal text-text-dim">
-          {badge}
-        </span>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none"
+          stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d={isOpen ? "m4 6 4 4 4-4" : "m6 4 4 4-4 4"} />
+        </svg>
       )}
     </span>
   );
 
   return (
-    <section className={sectionClass}>
-      <header
-        className={`flex items-center justify-between gap-2 px-3 py-2 ${
-          isOpen ? "border-b border-border" : ""
-        }`}
-      >
+    <section className={sectionClass} data-panel={title}>
+      <header className="axiom-side-heading">
         {collapsible ? (
           <button
+            ref={heading}
             type="button"
             onClick={() => uiSectionsStore.getState().toggle(title, defaultOpen)}
+            aria-label={label !== title ? `${title} · ${label}` : undefined}
             aria-expanded={isOpen}
-            className="flex flex-1 items-center text-left transition hover:opacity-80"
+            className="flex min-w-0 flex-1 items-center self-stretch text-left"
           >
             {titleNode}
           </button>

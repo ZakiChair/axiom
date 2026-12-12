@@ -9,6 +9,12 @@ import { overlayIndicators } from "./overlayLegend";
 import type { ActiveIndicator } from "../store/indicators";
 
 describe("overlayIndicators", () => {
+  it("omet le calque masqué, même si une autre instance de la même EMA est visible", () => {
+    const ema = { instanceId: "courte", defId: "ema", params: { length: 20 }, couleurIdx: 0 };
+    const autre = { ...ema, instanceId: "longue", params: { length: 50 }, couleurIdx: 1 };
+    expect(overlayIndicators([{ ...ema, masque: true }, autre]).map((i) => i.instanceId)).toEqual(["longue"]);
+  });
+
   it("garde une instance overlay (anchoredVwap) et calcule son libellé", () => {
     const indicators: ActiveIndicator[] = [
       { instanceId: "vwap-1", defId: "anchoredVwap", params: { anchorTime: 1_700_000_000_000 } , couleurIdx: 0 },

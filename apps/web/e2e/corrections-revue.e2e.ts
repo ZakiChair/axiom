@@ -268,17 +268,18 @@ test("limite Kraken visible (PARTIAL) après chargement", async ({ page }) => {
   await expect(badge).toContainText(/~500 bougies/);
 });
 
-test("watchlist : BTCUSDT / ETHUSDT / SOLUSDT lisibles en entier à 1440 px (sidebar 240)", async ({
+test("watchlist : actifs et devise commune lisibles à 1440 px, sélection et retrait au clavier", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await attendreCompte(page, LIMIT_INITIAL);
 
-  const aside = page.locator("aside");
-  await expect(aside).toHaveCSS("width", "240px");
+  const aside = page.locator("#panneaux-terminal");
+  await expect(aside.getByText("USDT", { exact: true })).toBeVisible();
   for (const symbole of ["BTCUSDT", "ETHUSDT", "SOLUSDT"] as const) {
-    const el = aside.getByText(symbole, { exact: true });
+    const ligne = aside.getByRole("button", { name: symbole, exact: true });
+    const el = ligne.getByText(symbole.slice(0, -4), { exact: true });
     await expect(el).toBeVisible();
     const marges = await el.evaluate((node) => {
       const texte = node.getBoundingClientRect();
@@ -295,5 +296,29 @@ test("watchlist : BTCUSDT / ETHUSDT / SOLUSDT lisibles en entier à 1440 px (sid
   await page.keyboard.press("Tab");
   await expect(retirer).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(aside.getByText("BTCUSDT", { exact: true })).toHaveCount(0);
+  await expect(aside.getByRole("button", { name: "BTCUSDT", exact: true })).toHaveCount(0);
+  await aside.getByRole("button", { name: "Modifier la liste de suivi" }).click();
+  await aside.getByRole("button", { name: "Monter SOLUSDT" }).click();
+  await expect(aside.locator(".axiom-watch-select").first()).toHaveAccessibleName("SOLUSDT");
+  await aside.getByRole("button", { name: "Colonnes de la watchlist" }).click();
+  await expect(page.getByRole("checkbox", { name: "Courbe 24 h" })).toBeChecked();
+});
+
+test("calques du graphique : masquer et restaurer le volume, y compris après rechargement", async ({ page }) => {
+  await page.goto("/");
+  await attendreCompte(page, LIMIT_INITIAL);
+  const aside = page.locator("#panneaux-terminal");
+  const legende = page.locator("#chart-slot-0").getByRole("button", { name: "Fermer Volume", exact: true });
+  await expect(legende).toBeVisible();
+  await aside.getByRole("button", { name: "Masquer Volume", exact: true }).click();
+  await expect(legende).toHaveCount(0);
+  await expect(aside.getByRole("button", { name: "Afficher Volume", exact: true })).toBeVisible();
+  await page.reload();
+  await attendreCompte(page, LIMIT_INITIAL);
+  await expect(legende).toHaveCount(0);
+  await aside.getByRole("button", { name: "Afficher Volume", exact: true }).click();
+  await expect(legende).toBeVisible();
+  await expect(aside.getByRole("button", { name: "Masquer Volume", exact: true })).toBeVisible();
+  await aside.getByRole("button", { name: "Afficher Profil de volume" }).click();
+  await expect(aside.getByRole("button", { name: "Masquer Profil de volume" })).toBeVisible();
 });

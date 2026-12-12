@@ -3,7 +3,7 @@
  *
  * Grille dense par symbole : prix, Δ% 24h, et — selon les colonnes activées — Δ% 1h/7j, volume
  * 24h et une sparkline 24h. Colonnes configurables (menu ⚙) et triables (clic sur l'en-tête).
- * Onglets de GROUPES en tête ; réordonnancement manuel par boutons ▲/▼ au survol.
+ * Les groupes et les commandes de réordonnancement sont accessibles en mode édition.
  *
  * HAUTE FRÉQUENCE : prix / Δ%24h / volume (WS/poll ticker) et Δ%1h/7j / sparkline (refresh lent
  * 5 min) sont écrits IMPÉRATIVEMENT dans le DOM via des refs (aucun state React pour ces valeurs
@@ -25,6 +25,8 @@ import type { TickerUpdate, WatchlistBars } from "../data/ticker";
 import { fetchMarketCatalog, resolveMarketCandidates, subscribeMarketCatalog, type MarketCatalog, type ResolvedMarket } from "../data/marketRouting";
 import { debutAccessible, mesurerProfondeurs } from "../data/profondeurHistorique";
 import { isTradfiMarketSymbol } from "../data/pairs";
+import { uiSectionsStore } from "../store/ui-sections";
+import { AssetIcon } from "./AssetIcon";
 import { SidebarSection } from "./SidebarSection";
 import { MenuDeroulant } from "./ui";
 import { formatCompact, formatPct, formatPrice, VALEUR_ABSENTE } from "../lib/format";
@@ -47,6 +49,7 @@ interface RowCells {
 
 /** Dernières valeurs connues par symbole (source du tri par instantané + du repaint). */
 interface Snapshot {
+  source?: WatchlistSource;
   price?: number;
   change24h?: number;
   change1h?: number;
@@ -64,23 +67,11 @@ interface VisibleCols {
   spark: boolean;
 }
 
-/** Largeur (classe Tailwind) partagée en-tête / cellules pour aligner les colonnes. */
-const COL_WIDTH: Record<"price" | MetricKey, string> = {
-  // Prix élargi à 68px (et rendu en text-xs côté cellule) pour contenir INTÉGRALEMENT un
-  // prix crypto à 6 chiffres (« 108,432.50 ») sans déborder sur la colonne suivante (audit
-  // vague 1, garde-fou). Les 12px repris viennent de la colonne 24h (moins contrainte).
-  price: "w-[68px]",
-  change24h: "w-11",
-  change1h: "w-12",
-  change7d: "w-12",
-  volume: "w-14",
-};
-
 /** Libellés courts des colonnes métriques (en-tête). */
 const METRIC_META: { key: MetricKey; label: string }[] = [
-  { key: "change24h", label: "24h" },
-  { key: "change1h", label: "1h" },
-  { key: "change7d", label: "7j" },
+  { key: "change24h", label: "24 h" },
+  { key: "change1h", label: "1 h" },
+  { key: "change7d", label: "7 j" },
   { key: "volume", label: "Vol" },
 ];
 
@@ -93,14 +84,18 @@ const DEFAULT_COLS: VisibleCols = {
   spark: true,
 };
 
-/** Largeur minimale réservée au ticker (BTCUSDT / ETHUSDT / SOLUSDT tiennent en entier). */
-export const LARGEUR_MIN_SYMBOLE_CH = 7;
+/** Abréviation limitée aux paires crypto homogènes. Conserver les noms complets pour une liste mixte. */
+export function deviseCommune(symboles: readonly string[]): string {
+  const devise = symboles[0]?.match(/^[A-Z0-9]+(USDT|USDC)$/)?.[1];
+  if (!devise || !symboles.every((s) => /^[A-Z0-9]+$/.test(s) && s.length > devise.length && s.endsWith(devise))) return "";
+  return devise;
+}
 
-/** Sous 280 px (sidebar w-60 = 240), la sparkline cède la place au symbole. */
+/** Sur les panneaux étroits, la courbe cède la place au prix. */
 export function colonnesWatchlistPourLargeur(largeurPx: number): { change24h: boolean; spark: boolean } {
   return {
     change24h: largeurPx >= 200,
-    spark: largeurPx >= 280,
+    spark: largeurPx >= 292,
   };
 }
 
@@ -123,16 +118,14 @@ function readUpDownColors(): { up: string; down: string } {
   };
 }
 
-/** Dessine une sparkline (60×18) depuis des clôtures ; couleur = sens (dernier vs premier). */
+/** Dessine une miniature depuis des clôtures ; couleur = sens (dernier vs premier). */
 function drawSparkline(
   canvas: HTMLCanvasElement,
   points: number[],
   colors: { up: string; down: string }
 ): void {
-  // Largeur réduite à 40px (au lieu de 60) pour tenir dans la sidebar w-60 sans clipper
-  // l'en-tête de colonnes (cf. audit #12) ; doit rester synchro avec la colonne « 24h ».
-  const W = 40;
-  const H = 18;
+  const W = 52;
+  const H = 25;
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(W * dpr);
   canvas.height = Math.round(H * dpr);
@@ -153,7 +146,9 @@ function drawSparkline(
   const first = finite[0] ?? 0;
   const last = finite[finite.length - 1] ?? 0;
   ctx.strokeStyle = last >= first ? colors.up : colors.down;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.25;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
   ctx.beginPath();
   for (let i = 0; i < finite.length; i++) {
     const p = finite[i];
@@ -504,6 +499,8 @@ export function Watchlist() {
 
   const currentSymbol = useStore(marketStore, (s) => s.symbol);
 
+  const ouvert = useStore(uiSectionsStore, (s) => s.open.Watchlist ?? true);
+  const [edition, setEdition] = useState(false);
   const [draft, setDraft] = useState("");
   const [addingGroup, setAddingGroup] = useState(false);
   const [groupDraft, setGroupDraft] = useState("");
@@ -520,14 +517,17 @@ export function Watchlist() {
   const snapOf = (symbol: string): Snapshot => {
     let s = latest.current.get(symbol);
     if (!s) {
-      s = {};
+      s = { source: sources[symbol] };
       latest.current.set(symbol, s);
     }
     return s;
   };
 
   const espace = colonnesWatchlistPourLargeur(largeurListe);
-  const sparkVisible = visibleCols.spark && espace.spark;
+  const devise = deviseCommune(symbols);
+  // Si les paires portent chacune leur devise ou un nom long, protéger le libellé complet.
+  const nomLong = symbols.some((s) => s.length - devise.length > (largeurListe < 320 ? 4 : 6));
+  const sparkVisible = visibleCols.spark && espace.spark && (!nomLong || largeurListe >= 355);
   const change24hVisible = visibleCols.change24h && espace.change24h;
 
   // Colonnes métriques réellement visibles (ordre figé de METRIC_META).
@@ -548,7 +548,7 @@ export function Watchlist() {
     const obs = new ResizeObserver(appliquer);
     obs.observe(el);
     return () => obs.disconnect();
-  }, []);
+  }, [ouvert]);
 
   // Clé stable de l'ENSEMBLE des symboles (indépendante de l'ordre) : un simple
   // réordonnancement ne doit PAS reconnecter le flux ticker ni relancer le poller
@@ -592,10 +592,15 @@ export function Watchlist() {
       if (row.change24h) writePctCell(row.change24h, changePercent);
       if (row.volume && quoteVolume !== undefined) row.volume.textContent = formatCompact(quoteVolume);
     };
-    latest.current.clear();
-    for (const row of cells.current.values()) {
+    // La confirmation tardive d'une nouvelle place ne doit pas effacer les autres cotations.
+    for (const [sym, dernier] of latest.current) {
+      if (!symbols.includes(sym) || dernier.source !== sources[sym]) latest.current.delete(sym);
+    }
+    for (const [sym, row] of cells.current) {
+      if (latest.current.has(sym)) continue;
       for (const key of ["price", "change24h", "volume", "change1h", "change7d"] as const) {
-        const cell = row[key]; if (cell) cell.textContent = "—";
+        const cell = row[key];
+        if (cell) { cell.textContent = VALEUR_ABSENTE; cell.style.color = ""; }
       }
       row.spark?.getContext("2d")?.clearRect(0, 0, row.spark.width, row.spark.height);
     }
@@ -627,7 +632,7 @@ export function Watchlist() {
   // de liste, d'onglet, de colonnes ou de tri) : évite le flash « — » d'une cellule qui vient
   // (ré)apparaître avant le prochain tick / refresh lent. useLayoutEffect => refs déjà attachées.
   useLayoutEffect(() => {
-    const colors = readUpDownColors();
+    if (!ouvert) return;
     cells.current.forEach((row, sym) => {
       const snap = latest.current.get(sym);
       if (!snap) return;
@@ -636,9 +641,19 @@ export function Watchlist() {
       if (row.change1h) writePctCell(row.change1h, snap.change1h);
       if (row.change7d) writePctCell(row.change7d, snap.change7d);
       if (row.volume && snap.volume !== undefined) row.volume.textContent = formatCompact(snap.volume);
-      if (row.spark && snap.sparkPoints) drawSparkline(row.spark, snap.sparkPoints, colors);
     });
-  }, [displayOrder, metricCols, sparkVisible]);
+    const repeindre = () => {
+      const colors = readUpDownColors();
+      cells.current.forEach(({ spark }, sym) => {
+        const points = latest.current.get(sym)?.sparkPoints;
+        if (spark && points) drawSparkline(spark, points, colors);
+      });
+    };
+    repeindre();
+    const theme = new MutationObserver(repeindre);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => theme.disconnect();
+  }, [ouvert, displayOrder, metricCols, sparkVisible]);
 
   const submitAdd = () => {
     add(draft);
@@ -674,18 +689,23 @@ export function Watchlist() {
   };
 
   const manual = sort === null;
-  const pairCount = `${symbols.length} paire${symbols.length > 1 ? "s" : ""}`;
+  const colonnes = [
+    "minmax(69px,1fr)",
+    ...(sparkVisible ? ["52px"] : []),
+    "minmax(75px,max-content)",
+    ...metricCols.map(() => "minmax(71px,max-content)"),
+  ].join(" ");
 
   // Menu ⚙ des colonnes — primitive MenuDeroulant (Échap, clic extérieur, ↑/↓).
   const columnsMenu = (
     <MenuDeroulant
-      declencheur="⚙"
+      declencheur="Colonnes"
       titre="Colonnes"
       ariaLabel="Colonnes de la watchlist"
       align="right"
       classePanneau="w-36"
       chevron={false}
-      declencheurClasse="text-text-dim transition hover:text-text"
+      declencheurClasse="rounded px-2 py-1 text-xs text-text-dim transition hover:text-text"
     >
       {() =>
         (
@@ -694,7 +714,7 @@ export function Watchlist() {
             { key: "change1h" as const, label: "Δ% 1h" },
             { key: "change7d" as const, label: "Δ% 7j" },
             { key: "volume" as const, label: "Volume 24h" },
-            { key: "spark" as const, label: "Sparkline" },
+            { key: "spark" as const, label: "Courbe 24 h" },
           ] as const
         ).map((c) => (
           <label
@@ -717,15 +737,24 @@ export function Watchlist() {
   );
 
   return (
-    <SidebarSection title="Watchlist" grow collapsible badge={pairCount} action={columnsMenu}>
-      {/* Onglets de groupes */}
-      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 py-1">
+    <SidebarSection title="Watchlist" label="Liste de suivi" collapsible badge={devise || undefined} action={
+      <button type="button" className={edition ? "axiom-side-icon is-editing" : "axiom-side-icon"}
+        aria-pressed={edition} aria-label="Modifier la liste de suivi" title="Groupes, colonnes et ordre de la liste"
+        onClick={() => setEdition(!edition)}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor"
+          strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <path d={edition ? "m4 12 5 5 11-11" : "m4 16-1 5 5-1L21 7l-4-4L4 16Zm10-10 4 4"} />
+        </svg>
+      </button>
+    }>
+      {(edition || groups.length > 1) && <div className="axiom-watch-groups">
         {groups.map((g) => (
           <button
             key={g.id}
             type="button"
             onClick={() => setActiveGroup(g.id)}
-            className={`shrink-0 rounded px-2 py-0.5 text-[10px] transition ${
+            aria-pressed={g.id === activeGroupId}
+            className={`shrink-0 rounded px-2 py-1 text-xs transition ${
               g.id === activeGroupId
                 ? "bg-accent text-accent-ink"
                 : "text-text-dim hover:text-text"
@@ -734,7 +763,7 @@ export function Watchlist() {
             {g.name}
           </button>
         ))}
-        {groups.length > 1 && (
+        {edition && groups.length > 1 && (
           <button
             type="button"
             onClick={() => removeGroup(activeGroupId)}
@@ -744,7 +773,7 @@ export function Watchlist() {
             −
           </button>
         )}
-        {addingGroup ? (
+        {edition && (addingGroup ? (
           <input
             autoFocus
             value={groupDraft}
@@ -760,7 +789,7 @@ export function Watchlist() {
               setGroupDraft("");
               setAddingGroup(false);
             }}
-            placeholder="Nom"
+            placeholder="Nom" aria-label="Nom du groupe"
             spellCheck={false}
             className="w-16 shrink-0 rounded border border-border bg-bg px-1 py-0.5 text-[10px] text-text outline-none focus:border-accent"
           />
@@ -773,132 +802,78 @@ export function Watchlist() {
           >
             +
           </button>
-        )}
-      </div>
-
-      {/* En-tête de colonnes (tri au clic). Pas d'espace réservé aux actions hors-flux. */}
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-1.5 py-1 text-[9px] uppercase tracking-wider text-text-dim">
-        <button
-          type="button"
-          onClick={() => toggleSort("symbol")}
-          className="min-w-[7ch] shrink-0 pl-1 text-left transition hover:text-text"
-        >
-          Sym{sortMark("symbol")}
-        </button>
-        <span className={`${COL_WIDTH.price} shrink-0 text-right`}>Prix</span>
-        {metricCols.map((col) => (
-          <button
-            key={col.key}
-            type="button"
-            onClick={() => toggleSort(col.key)}
-            className={`${COL_WIDTH[col.key]} shrink-0 text-right transition hover:text-text`}
-          >
-            {col.label}
-            {sortMark(col.key)}
-          </button>
         ))}
-        {sparkVisible && <span className="w-[40px] shrink-0 text-right">24h</span>}
-      </div>
+        {edition && columnsMenu}
+      </div>}
 
-      {/* Lignes — `min-h-[8rem]` (et non `min-h-0`) impose un plancher : la liste des
-          paires reste visible/défilable même quand « Santé sources » se déploie et que
-          l'aside doit défiler, tout en autorisant le scroll interne quand la place manque. */}
-      <div ref={listeRef} className="min-h-[8rem] flex-1 overflow-y-auto">
-        {symbols.length === 0 && (
-          <p className="px-3 py-3 text-[11px] text-text-dim">
-            Aucune paire dans cet onglet. Ajoutez-en une ci-dessous.
-          </p>
-        )}
-        {displayOrder.map((sym, i) => {
-          const selected = sym === currentSymbol;
-          return (
-            <div
-              key={sym}
-              className={`axiom-watchlist-row group relative flex items-center gap-1.5 border-l-2 pr-1.5 text-sm ${
-                selected ? "border-accent bg-surface" : "border-transparent hover:bg-surface"
-              }`}
-            >
-              {manual && (
-                <span className="axiom-action-tactile axiom-watchlist-actions absolute right-5 top-1/2 z-10 hidden -translate-y-1/2 flex-col group-hover:flex group-focus-within:flex">
-                  <button
-                    type="button"
-                    onClick={() => move(sym, -1)}
-                    disabled={i === 0}
-                    aria-label={`Monter ${sym}`}
-                    className="text-[8px] leading-none text-text-dim transition hover:text-text disabled:opacity-30"
-                  >
-                    ▲
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => move(sym, 1)}
-                    disabled={i === displayOrder.length - 1}
-                    aria-label={`Descendre ${sym}`}
-                    className="text-[8px] leading-none text-text-dim transition hover:text-text disabled:opacity-30"
-                  >
-                    ▼
-                  </button>
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => selectSymbol(sym)}
-                className="flex min-w-[7ch] shrink-0 items-center py-1.5 pl-1 text-left"
-              >
-                <span className={`whitespace-nowrap font-medium ${selected ? "text-text" : "text-text-dim"}`}>
-                  {sym}
-                  {!isTickerSource(resolveTickerSource(sym, sources[sym])) && <span className="block text-[9px] font-normal text-text-dim" title={`Source : ${resolveTickerSource(sym, sources[sym])}`}>ticker indisponible</span>}
-                </span>
+      {/* L'en-tête et les lignes partagent la grille et le défilement horizontal des colonnes facultatives. */}
+      <div ref={listeRef} className="axiom-watch-table">
+        <div className="axiom-watch-grid" style={{ gridTemplateColumns: colonnes }}>
+          <div className="axiom-watch-head">
+            <button type="button" onClick={() => toggleSort("symbol")}>Actif{sortMark("symbol")}</button>
+            {sparkVisible && <span aria-hidden="true" />}
+            <span>Prix</span>
+            {metricCols.map((col) => (
+              <button key={col.key} type="button" onClick={() => toggleSort(col.key)}>
+                {col.label}{sortMark(col.key)}
               </button>
-              <span
-                ref={(el) => registerCell(cells.current, sym, "price", el)}
-                className={`${COL_WIDTH.price} shrink-0 overflow-hidden text-right text-xs tabular-nums text-text`}
-              >
-                —
-              </span>
-              {metricCols.map((col) => (
-                <span
-                  key={col.key}
-                  ref={(el) => registerCell(cells.current, sym, col.key, el)}
-                  className={`${COL_WIDTH[col.key]} shrink-0 text-right text-[10px] tabular-nums text-text-dim`}
-                >
-                  —
-                </span>
-              ))}
-              {sparkVisible && (
-                <canvas
-                  ref={(el) => registerCell(cells.current, sym, "spark", el)}
-                  width={40}
-                  height={18}
-                  className="h-[18px] w-[40px] shrink-0"
-                />
-              )}
-              <button
-                type="button"
-                onClick={() => remove(sym)}
-                aria-label={`Retirer ${sym}`}
-                className="axiom-action-tactile axiom-watchlist-remove absolute right-1 top-1/2 z-10 hidden -translate-y-1/2 text-text-dim hover:text-text group-hover:block group-focus-within:block"
-              >
-                ×
-              </button>
-            </div>
-          );
-        })}
+            ))}
+          </div>
+          {displayOrder.map((sym, i) => {
+            const source = resolveTickerSource(sym, sources[sym]);
+            const selected = sym === currentSymbol;
+            const attente = sources[sym] === undefined && isTickerSource(source);
+            return (
+              <div key={sym} className="axiom-watchlist-row" data-edit={edition}>
+                <button type="button" className="axiom-watch-select" onClick={() => selectSymbol(sym)}
+                  aria-label={sym} aria-current={selected || undefined}
+                  aria-describedby={`cours-suivi-${i}`} title={sym + " · " + (attente ? "Recherche de la source…" : source)}>
+                  <span className="axiom-watch-asset">
+                    <AssetIcon symbol={sym} />
+                    <span>
+                      {devise ? sym.slice(0, -devise.length) : sym}
+                      {!isTickerSource(source) && <small>Ticker indisponible</small>}
+                    </span>
+                  </span>
+                  {attente ? (
+                    <span id={`cours-suivi-${i}`} className="axiom-watch-pending">Source en attente…</span>
+                  ) : <>
+                    {sparkVisible && (
+                      <canvas aria-hidden="true" ref={(el) => registerCell(cells.current, sym, "spark", el)}
+                        width={52} height={25} className="axiom-watch-spark" />
+                    )}
+                    <span id={`cours-suivi-${i}`} className="contents">
+                      <span ref={(el) => registerCell(cells.current, sym, "price", el)}>—</span>
+                      {metricCols.map((col) => (
+                        <span key={col.key} ref={(el) => registerCell(cells.current, sym, col.key, el)}>—</span>
+                      ))}
+                    </span>
+                  </>}
+                </button>
+                <div className="axiom-watch-tools">
+                  <button type="button" onClick={() => remove(sym)} aria-label={`Retirer ${sym}`}>Retirer</button>
+                  {manual && <>
+                    <button type="button" onClick={() => move(sym, -1)} disabled={i === 0}
+                      aria-label={`Monter ${sym}`}>↑</button>
+                    <button type="button" onClick={() => move(sym, 1)} disabled={i === displayOrder.length - 1}
+                      aria-label={`Descendre ${sym}`}>↓</button>
+                  </>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {symbols.length === 0 && <p className="px-5 py-3 text-xs text-text-dim">Ajoute un premier actif à cette liste.</p>}
       </div>
-
-      {/* Ajout de paire */}
-      <div className="shrink-0 border-t border-border p-2">
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value.toUpperCase())}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") submitAdd();
-          }}
-          placeholder="Ajouter (ex. BNBUSDT)"
-          spellCheck={false}
-          className="w-full rounded border border-border bg-bg px-2 py-1 text-xs text-text outline-none placeholder:text-text-dim focus:border-accent"
-        />
-      </div>
+      <form className="axiom-watch-add" onSubmit={(e) => { e.preventDefault(); submitAdd(); }}>
+        <input value={draft} onChange={(e) => setDraft(e.target.value.toUpperCase())}
+          placeholder="Ajouter (ex. BNBUSDT)" aria-label="Ajouter un actif à la liste de suivi"
+          autoComplete="off" spellCheck={false} />
+        <button type="submit" disabled={!draft.trim()} aria-label="Ajouter à la liste de suivi">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor"
+            strokeWidth="1.7" strokeLinecap="round"><path d="M5 12h14M12 5v14" /></svg>
+        </button>
+      </form>
     </SidebarSection>
   );
 }

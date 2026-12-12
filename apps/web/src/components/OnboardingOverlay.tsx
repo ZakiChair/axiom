@@ -121,7 +121,7 @@ export function OnboardingOverlay() {
         <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-text-dim">
-              Onboarding · {etapeAffichee}/{ONBOARDING_TOTAL_STEPS}
+              Prise en main · {etapeAffichee}/{ONBOARDING_TOTAL_STEPS}
             </p>
             <h2 id="onboarding-titre" className="mt-0.5 text-sm font-semibold text-text">
               {step === 0 && "Bienvenue sur AXIOM"}
@@ -153,13 +153,13 @@ export function OnboardingOverlay() {
           {step === 0 && (
             <>
               <p>
-                Terminal crypto mono-utilisateur : graphe, orderflow, dérivés et alertes —
-                sans multi-tenant ni Electron.
+                Recherchez un marché avec <kbd>/</kbd> et ouvrez le panneau de droite pour
+                suivre vos actifs ou masquer un indicateur sans perdre ses réglages.
               </p>
               <p>
-                <strong className="text-text">Étape 1 — playbook Scalp (PLAY-SCALP) :</strong>{" "}
-                BTC 1m, DES + DOM, orderflow + profil de volume (même scénario que le menu
-                Playbooks / palette).
+                <strong className="text-text">Le préréglage Scalp</strong> ouvre le Bitcoin à
+                la minute avec les dérivés, le carnet d’ordres, le flux des transactions
+                et le profil de volume.
               </p>
               <button
                 type="button"
@@ -169,8 +169,7 @@ export function OnboardingOverlay() {
                 {scalpApplique ? "Layout Scalp appliqué ✓" : "Appliquer le layout Scalp"}
               </button>
               <p className="text-[11px]">
-                Astuce : <kbd className="rounded border border-border px-1">⌘K</kbd> →{" "}
-                <span className="text-text">PLAY-SCALP</span>, ou menu Toolbar « Playbooks ».
+                Retrouvez vos préréglages dans Playbooks, ou appuyez sur Ctrl ou ⌘ + K pour chercher une commande.
               </p>
             </>
           )}
@@ -237,9 +236,8 @@ export function OnboardingOverlay() {
           {step === 2 && (
             <>
               <p>
-                Créez une alerte prix démo sur le symbole courant (+1 % au-dessus du dernier
-                close). Elle apparaît dans le panneau Alertes (sidebar) et sera évaluée par le
-                runtime.
+                Créez une alerte de démonstration à 1 % au-dessus du dernier cours de clôture.
+                Vous pourrez la modifier ou la supprimer dans le panneau Alertes.
               </p>
               <button
                 type="button"
@@ -250,7 +248,7 @@ export function OnboardingOverlay() {
                 {alerteCreee ? "Alerte démo créée ✓" : "Créer l'alerte démo"}
               </button>
               <p className="text-[11px]">
-                Ensuite : ⌘K → ONBOARD pour rejouer ce parcours, ou AIDE pour les raccourcis.
+                Ouvrez la palette avec Ctrl ou ⌘ + K, puis tapez ONBOARD pour revoir ce guide ou AIDE pour les raccourcis.
                 Un bug, une idée ?{" "}
                 <a
                   href={URL_SIGNALER_PROBLEME}
@@ -272,7 +270,7 @@ export function OnboardingOverlay() {
             onClick={skip}
             className="text-[11px] text-text-dim transition hover:text-text"
           >
-            Ne plus afficher
+            Ouvrir le terminal
           </button>
           <button
             type="button"

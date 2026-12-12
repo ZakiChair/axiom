@@ -9,7 +9,7 @@
  * posé sur <html> (document.documentElement) par `store/theme.ts`. Le moteur de
  * thème (store) écrit l'attribut au boot AVANT le premier rendu : pas de flash.
  *
- * Trois familles de tokens, toutes redéfinies PAR THÈME :
+ * Quatre familles de tokens, toutes redéfinies PAR THÈME :
  *
  *  1. Tokens SÉMANTIQUES (--bg/--surface/--border/--text/--text-dim/--up/--down/
  *     --accent/--grid/--crosshair) : consommés par Tailwind (bg-bg, text-up, …),
@@ -20,10 +20,10 @@
  *     entière sur ces variables (cf. tailwind.config.js). Tout le « chrome »
  *     historique (bg-neutral-950, border-neutral-800, hover:bg-neutral-700,
  *     text-neutral-300…) suit donc le thème SANS toucher aux composants. Pour
- *     les 4 thèmes sombres la rampe va du clair (100 = texte) au sombre
- *     (950 = fond), comme le code l'attend. Pour « cute » (CLAIR), la rampe est
- *     définie PAR RÔLE : les indices texte (100–600) restent foncés (lisibles
- *     sur fond crème), les indices surface (700–950) deviennent des roses pâles.
+ *     les thèmes sombres la rampe va du clair (100 = texte) au sombre
+ *     (950 = fond), comme le code l'attend. Pour les thèmes clairs, la rampe est
+ *     définie PAR RÔLE : les indices texte (100–600) restent foncés et les
+ *     indices surface (700–950) clairs (roses pour Cute, bleutés pour Brume).
  *
  *  3. ACCENTS d'INTERFACE (--ui-emerald/--ui-cyan/--ui-amber + leur encre
  *     --accent-ink, + --ring focus) : les bascules de la toolbar (Timeframe
@@ -42,94 +42,92 @@
  */
 
 /* ──────────────────────────────────────────────────────────────────────────
- * DARK — sombre neutre « pro », accent bleu/cyan discret. RÉFÉRENCE sérieuse.
- * Rampe neutre = hex littéraux de Tailwind v3 (rendu chrome inchangé).
+ * DARK — graphite, sélection lavande, bougies turquoise et corail.
  * ────────────────────────────────────────────────────────────────────────── */
+[data-axiom-swatch="dark"],
 :root,
 :root[data-theme="dark"] {
-  --bg: #0a0a0a;
-  --surface: #171717;
-  --border: #262626;
-  --text: #e5e5e5;
-  --text-dim: #9ca3af;
-  --up: #2dc08e;
-  --down: #f92855;
+  --bg: #101219;
+  --surface: #151820;
+  --border: #292d39;
+  --text: #eef0f7;
+  --text-dim: #9ca4b8;
+  --up: #39c6b0;
+  --down: #f77688;
   /* Teinte des BOUGIES du chart, découplée de --up/--down. Sur les thèmes sombres
      elle vaut --up/--down ; en « cute » (clair) --up/--down sont assombris pour la
      lisibilité du TEXTE (audit #15/#19) tandis que les bougies restent pastel. */
-  --candle-up: #2dc08e;
-  --candle-down: #f92855;
-  --accent: #38bdf8; /* bleu/cyan discret (identité Dark) */
-  --grid: #1f2937;
-  --crosshair: #888888;
+  --candle-up: #39c6b0;
+  --candle-down: #f77688;
+  --accent: #b7a5ff;
+  --grid: #20242e;
+  --crosshair: #a9b6cc;
 
-  /* Rampe neutre (= palette Tailwind par défaut : chrome strictement identique). */
-  --n-100: #f5f5f5;
-  --n-200: #e5e5e5;
-  --n-300: #d4d4d4;
-  --n-400: #a3a3a3;
-  --n-500: #737373;
-  --n-600: #525252;
-  --n-700: #404040;
-  --n-800: #262626;
-  --n-900: #171717;
-  --n-950: #0a0a0a;
+  /* Surfaces et libellés du terminal. */
+  --n-100: #f5f6ff;
+  --n-200: #eef0f7;
+  --n-300: #c6ccdb;
+  --n-400: #a2aabe;
+  --n-500: #9099b0;
+  --n-600: #747f95;
+  --n-700: #363d4d;
+  --n-800: #252a36;
+  --n-900: #191d27;
+  --n-950: #101219;
 
   /* Bascules de la toolbar + encre sombre sur fond vif + anneau de focus. */
-  --ui-emerald: #10b981;
-  --ui-emerald-hover: #34d399;
-  --ui-cyan: #06b6d4;
+  --ui-emerald: #b7a5ff;
+  --ui-emerald-hover: #cec1ff;
+  --ui-cyan: #b7a5ff;
   --ui-amber: #f59e0b;
-  --accent-ink: #0a0a0a;
-  --ring: #38bdf8;
+  --accent-ink: #191429;
+  --ring: #b7a5ff;
 
   /* Couleurs de série (courbes multi-séries non sémantiques). */
-  --serie-1: #0274c7;
-  --serie-2: #895709;
-  --serie-3: #571ffd;
-  --serie-4: #9172fe;
-  --serie-5: #0b764d;
-  --serie-6: #a3069e;
+  --serie-1: #a398ff;
+  --serie-2: #ffd169;
+  --serie-3: #6793ff;
+  --serie-4: #d4c2ff;
+  --serie-5: #fcf7ba;
+  --serie-6: #9970f5;
 
   /* Atmosphère : typo propre + voile discret + lueurs. */
-  --font-display: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --atmos:
-    radial-gradient(1100px 520px at 82% -12%, rgba(56, 189, 248, 0.05), transparent 60%),
-    radial-gradient(900px 600px at 10% 110%, rgba(56, 189, 248, 0.03), transparent 70%);
-  --accent-glow: 0 0 8px rgba(56, 189, 248, 0.35);
-  --wordmark-shadow: 0 0 6px rgba(56, 189, 248, 0.4);
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: 0 0 8px rgba(183, 165, 255, 0.25);
+  --wordmark-shadow: none;
 
   /* Triplets RVB (jumeaux Tailwind <alpha-value>) — cf. tailwind.config.js. */
-  --bg-rgb: 10 10 10;
-  --surface-rgb: 23 23 23;
-  --border-rgb: 38 38 38;
-  --text-rgb: 229 229 229;
-  --text-dim-rgb: 156 163 175;
-  --up-rgb: 45 192 142;
-  --down-rgb: 249 40 85;
-  --accent-rgb: 56 189 248;
-  --accent-ink-rgb: 10 10 10;
-  --grid-rgb: 31 41 55;
-  --crosshair-rgb: 136 136 136;
-  --serie-1-rgb: 2 116 199;
-  --serie-2-rgb: 137 87 9;
-  --serie-3-rgb: 87 31 253;
-  --serie-4-rgb: 145 114 254;
-  --serie-5-rgb: 11 118 77;
-  --serie-6-rgb: 163 6 158;
-  --n-100-rgb: 245 245 245;
-  --n-200-rgb: 229 229 229;
-  --n-300-rgb: 212 212 212;
-  --n-400-rgb: 163 163 163;
-  --n-500-rgb: 115 115 115;
-  --n-600-rgb: 82 82 82;
-  --n-700-rgb: 64 64 64;
-  --n-800-rgb: 38 38 38;
-  --n-900-rgb: 23 23 23;
-  --n-950-rgb: 10 10 10;
-  --ui-emerald-rgb: 16 185 129;
-  --ui-emerald-hover-rgb: 52 211 153;
-  --ui-cyan-rgb: 6 182 212;
+  --bg-rgb: 16 18 25;
+  --surface-rgb: 21 24 32;
+  --border-rgb: 41 45 57;
+  --text-rgb: 238 240 247;
+  --text-dim-rgb: 156 164 184;
+  --up-rgb: 57 198 176;
+  --down-rgb: 247 118 136;
+  --accent-rgb: 183 165 255;
+  --accent-ink-rgb: 25 20 41;
+  --grid-rgb: 32 36 46;
+  --crosshair-rgb: 169 182 204;
+  --serie-1-rgb: 163 152 255;
+  --serie-2-rgb: 255 209 105;
+  --serie-3-rgb: 103 147 255;
+  --serie-4-rgb: 212 194 255;
+  --serie-5-rgb: 252 247 186;
+  --serie-6-rgb: 153 112 245;
+  --n-100-rgb: 245 246 255;
+  --n-200-rgb: 238 240 247;
+  --n-300-rgb: 198 204 219;
+  --n-400-rgb: 162 170 190;
+  --n-500-rgb: 144 153 176;
+  --n-600-rgb: 116 127 149;
+  --n-700-rgb: 54 61 77;
+  --n-800-rgb: 37 42 54;
+  --n-900-rgb: 25 29 39;
+  --n-950-rgb: 16 18 25;
+  --ui-emerald-rgb: 183 165 255;
+  --ui-emerald-hover-rgb: 206 193 255;
+  --ui-cyan-rgb: 183 165 255;
   --ui-amber-rgb: 245 158 11;
   color-scheme: dark;
 }
@@ -138,6 +136,7 @@
  * BLOOMBERG — noir profond + ambre/orange « terminal », mono, grille ambrée
  * très discrète, bougies chaudes (or / vermillon) sur halo ambré.
  * ────────────────────────────────────────────────────────────────────────── */
+[data-axiom-swatch="bloomberg"],
 :root[data-theme="bloomberg"] {
   --bg: #000000;
   --surface: #0c0900;
@@ -228,6 +227,7 @@
  * MATRIX — noir + vert phosphore (#00ff41), mono, scanlines CRT marquées,
  * halo vert, bougies vert clair / vert foncé, texte DOM légèrement lumineux.
  * ────────────────────────────────────────────────────────────────────────── */
+[data-axiom-swatch="matrix"],
 :root[data-theme="matrix"] {
   --bg: #000000;
   --surface: #02110a;
@@ -319,6 +319,7 @@
  * arrondie, bougies pastel (menthe / corail), bulles douces, coins arrondis.
  * Rampe définie PAR RÔLE (texte foncé lisible ; surfaces roses claires).
  * ────────────────────────────────────────────────────────────────────────── */
+[data-axiom-swatch="cute"],
 :root[data-theme="cute"] {
   --bg: #fff5fb;
   --surface: #ffe1f1;
@@ -413,6 +414,7 @@
  * AURORA — bleu nuit profond + dégradés cyan/violet/magenta animés, accents
  * lumineux, bougies cyan/magenta, lueur nordique.
  * ────────────────────────────────────────────────────────────────────────── */
+[data-axiom-swatch="aurora"],
 :root[data-theme="aurora"] {
   --bg: #070b1f;
   --surface: #0e1430;
@@ -497,6 +499,249 @@
   --ui-emerald-hover-rgb: 103 232 249;
   --ui-cyan-rgb: 129 140 248;
   --ui-amber-rgb: 232 121 249;
+  color-scheme: dark;
+}
+
+/* Brume · blanc ardoise et bleu outremer. */
+[data-axiom-swatch="brume"],
+:root[data-theme="brume"] {
+  --bg: #ffffff;
+  --surface: #f3f6fb;
+  --border: #d4ddea;
+  --text: #14263c;
+  --text-dim: #4d617a;
+  --up: #006750;
+  --down: #b02447;
+  --candle-up: #007d66;
+  --candle-down: #ce3755;
+  --accent: #174dc1;
+  --grid: #e6edf5;
+  --crosshair: #587395;
+
+  --n-100: #0e2037;
+  --n-200: #162943;
+  --n-300: #314760;
+  --n-400: #465a75;
+  --n-500: #586881;
+  --n-600: #62728a;
+  --n-700: #c8d5e6;
+  --n-800: #dce5f0;
+  --n-900: #edf2f9;
+  --n-950: #f8faff;
+
+  --ui-emerald: #174dc1;
+  --ui-emerald-hover: #103f9d;
+  --ui-cyan: #006389;
+  --ui-amber: #935100;
+  --accent-ink: #ffffff;
+  --ring: #1d56cb;
+
+  --serie-1: #3163ef;
+  --serie-2: #522100;
+  --serie-3: #8431c5;
+  --serie-4: #102973;
+  --serie-5: #6b1994;
+  --serie-6: #192121;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 255 255 255;
+  --surface-rgb: 243 246 251;
+  --border-rgb: 212 221 234;
+  --text-rgb: 20 38 60;
+  --text-dim-rgb: 77 97 122;
+  --up-rgb: 0 103 80;
+  --down-rgb: 176 36 71;
+  --accent-rgb: 23 77 193;
+  --grid-rgb: 230 237 245;
+  --crosshair-rgb: 88 115 149;
+  --accent-ink-rgb: 255 255 255;
+  --serie-1-rgb: 49 99 239;
+  --serie-2-rgb: 82 33 0;
+  --serie-3-rgb: 132 49 197;
+  --serie-4-rgb: 16 41 115;
+  --serie-5-rgb: 107 25 148;
+  --serie-6-rgb: 25 33 33;
+  --n-100-rgb: 14 32 55;
+  --n-200-rgb: 22 41 67;
+  --n-300-rgb: 49 71 96;
+  --n-400-rgb: 70 90 117;
+  --n-500-rgb: 88 104 129;
+  --n-600-rgb: 98 114 138;
+  --n-700-rgb: 200 213 230;
+  --n-800-rgb: 220 229 240;
+  --n-900-rgb: 237 242 249;
+  --n-950-rgb: 248 250 255;
+  --ui-emerald-rgb: 23 77 193;
+  --ui-emerald-hover-rgb: 16 63 157;
+  --ui-cyan-rgb: 0 99 137;
+  --ui-amber-rgb: 147 81 0;
+  color-scheme: light;
+}
+
+/* Océan · bleu pétrole et menthe. */
+[data-axiom-swatch="ocean"],
+:root[data-theme="ocean"] {
+  --bg: #071c25;
+  --surface: #0c2833;
+  --border: #234550;
+  --text: #e7f8fa;
+  --text-dim: #a4c1cc;
+  --up: #4ad6a5;
+  --down: #ff818d;
+  --candle-up: #4ad6a5;
+  --candle-down: #ff818d;
+  --accent: #8cf4da;
+  --grid: #183743;
+  --crosshair: #78a8bc;
+
+  --n-100: #f4ffff;
+  --n-200: #dff5f7;
+  --n-300: #c0dbe3;
+  --n-400: #a6c7cf;
+  --n-500: #8cabb6;
+  --n-600: #7ba0ae;
+  --n-700: #285462;
+  --n-800: #1d424f;
+  --n-900: #112f3a;
+  --n-950: #071c25;
+
+  --ui-emerald: #8cf4da;
+  --ui-emerald-hover: #b5ffe9;
+  --ui-cyan: #72caff;
+  --ui-amber: #ffc167;
+  --accent-ink: #08212a;
+  --ring: #86ecd0;
+
+  --serie-1: #84adff;
+  --serie-2: #ffde5a;
+  --serie-3: #b584ff;
+  --serie-4: #eff7ff;
+  --serie-5: #7384ff;
+  --serie-6: #f752ff;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 7 28 37;
+  --surface-rgb: 12 40 51;
+  --border-rgb: 35 69 80;
+  --text-rgb: 231 248 250;
+  --text-dim-rgb: 164 193 204;
+  --up-rgb: 74 214 165;
+  --down-rgb: 255 129 141;
+  --accent-rgb: 140 244 218;
+  --grid-rgb: 24 55 67;
+  --crosshair-rgb: 120 168 188;
+  --accent-ink-rgb: 8 33 42;
+  --serie-1-rgb: 132 173 255;
+  --serie-2-rgb: 255 222 90;
+  --serie-3-rgb: 181 132 255;
+  --serie-4-rgb: 239 247 255;
+  --serie-5-rgb: 115 132 255;
+  --serie-6-rgb: 247 82 255;
+  --n-100-rgb: 244 255 255;
+  --n-200-rgb: 223 245 247;
+  --n-300-rgb: 192 219 227;
+  --n-400-rgb: 166 199 207;
+  --n-500-rgb: 140 171 182;
+  --n-600-rgb: 123 160 174;
+  --n-700-rgb: 40 84 98;
+  --n-800-rgb: 29 66 79;
+  --n-900-rgb: 17 47 58;
+  --n-950-rgb: 7 28 37;
+  --ui-emerald-rgb: 140 244 218;
+  --ui-emerald-hover-rgb: 181 255 233;
+  --ui-cyan-rgb: 114 202 255;
+  --ui-amber-rgb: 255 193 103;
+  color-scheme: dark;
+}
+
+/* Ambre · anthracite chaud et abricot. */
+[data-axiom-swatch="ambre"],
+:root[data-theme="ambre"] {
+  --bg: #1c1918;
+  --surface: #252220;
+  --border: #403c39;
+  --text: #f8f1e9;
+  --text-dim: #c6b9ac;
+  --up: #71cfaa;
+  --down: #ff8080;
+  --candle-up: #71cfaa;
+  --candle-down: #ff8080;
+  --accent: #ffba83;
+  --grid: #342e2b;
+  --crosshair: #bba99f;
+
+  --n-100: #fff9f2;
+  --n-200: #f8f1e9;
+  --n-300: #e4d6ca;
+  --n-400: #c8bbb0;
+  --n-500: #baa99c;
+  --n-600: #a28f82;
+  --n-700: #4e4540;
+  --n-800: #393330;
+  --n-900: #2b2725;
+  --n-950: #1c1918;
+
+  --ui-emerald: #ffba83;
+  --ui-emerald-hover: #ffd4b1;
+  --ui-cyan: #a8ccff;
+  --ui-amber: #f8d854;
+  --accent-ink: #2d190e;
+  --ring: #ffc292;
+
+  --serie-1: #ffef7b;
+  --serie-2: #739cff;
+  --serie-3: #bd7bff;
+  --serie-4: #fff7ef;
+  --serie-5: #8c84c5;
+  --serie-6: #f763ff;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 28 25 24;
+  --surface-rgb: 37 34 32;
+  --border-rgb: 64 60 57;
+  --text-rgb: 248 241 233;
+  --text-dim-rgb: 198 185 172;
+  --up-rgb: 113 207 170;
+  --down-rgb: 255 128 128;
+  --accent-rgb: 255 186 131;
+  --grid-rgb: 52 46 43;
+  --crosshair-rgb: 187 169 159;
+  --accent-ink-rgb: 45 25 14;
+  --serie-1-rgb: 255 239 123;
+  --serie-2-rgb: 115 156 255;
+  --serie-3-rgb: 189 123 255;
+  --serie-4-rgb: 255 247 239;
+  --serie-5-rgb: 140 132 197;
+  --serie-6-rgb: 247 99 255;
+  --n-100-rgb: 255 249 242;
+  --n-200-rgb: 248 241 233;
+  --n-300-rgb: 228 214 202;
+  --n-400-rgb: 200 187 176;
+  --n-500-rgb: 186 169 156;
+  --n-600-rgb: 162 143 130;
+  --n-700-rgb: 78 69 64;
+  --n-800-rgb: 57 51 48;
+  --n-900-rgb: 43 39 37;
+  --n-950-rgb: 28 25 24;
+  --ui-emerald-rgb: 255 186 131;
+  --ui-emerald-hover-rgb: 255 212 177;
+  --ui-cyan-rgb: 168 204 255;
+  --ui-amber-rgb: 248 216 84;
   color-scheme: dark;
 }
 
@@ -790,4 +1035,46 @@ body::before {
 @media (max-height: 500px) {
   .axiom-mobile .axiom-session-strip,
   .axiom-mobile .axiom-ticker-mobile { display: none; }
+}
+
+/* Aperçus locaux du menu d'affichage et des réglages, y compris dans une feuille mobile. */
+.axiom-settings-shell div:has(> .axiom-themes) { flex-wrap: wrap; gap: 10px; }
+.axiom-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(131px, 100%), 1fr));
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  font-family: Inter, system-ui, sans-serif;
+}
+.axiom-themes[role="group"] > button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  gap: 6px;
+  padding: 6px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 520;
+  line-height: 1.2;
+  background: var(--bg);
+  color: var(--text);
+}
+.axiom-themes > button > svg { flex: none; }
+.axiom-themes > button > svg[data-axiom-swatch] {
+  border-radius: 5px;
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  width: 32px;
+  height: auto;
+}
+.axiom-themes > button > svg:last-child:not(:first-child) { margin-left: auto; }
+.axiom-themes > button:hover { border-color: var(--text-dim); }
+.axiom-themes[role="group"] > button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
 }

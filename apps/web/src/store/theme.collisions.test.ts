@@ -17,22 +17,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { THEMES as THEMES_PRODUIT } from "./themeCatalog";
+
 const CSS = readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), "index.css"), "utf8");
-
-/**
- * Liste des thèmes faisant AUTORITÉ, lue dans la SOURCE de store/theme.ts — importer le
- * module est impossible ici (il pose [data-theme] sur <html> au chargement, et cet
- * environnement de test n'a pas de DOM). Si la déclaration change de forme, le test
- * échoue en clair plutôt que de retomber sur une liste codée en dur qui dériverait.
- */
-function themesProduit(): string[] {
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "theme.ts"), "utf8");
-  const m = /export const THEMES = \[([^\]]+)\] as const;/.exec(src);
-  if (!m || m[1] === undefined) throw new Error("Déclaration THEMES introuvable dans store/theme.ts");
-  return [...m[1].matchAll(/"([a-z-]+)"/g)].map((x) => x[1] as string);
-}
-
-const THEMES_PRODUIT = themesProduit();
 
 /** Tokens de série (non sémantiques) — leur valeur ne doit rien signifier d'autre. */
 const SERIES = Array.from({ length: 6 }, (_, i) => `--serie-${i + 1}`);

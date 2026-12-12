@@ -28,8 +28,6 @@ import { lireTokenCanvas } from "../lib/canvasTokens";
 const CANDLE_PANE_ID = "candle_pane";
 /** Nombre de bins de prix du profil. */
 const BIN_COUNT = 100;
-/** Largeur max de l'histogramme = fraction de la largeur du pane prix. */
-const MAX_WIDTH_FRAC = 0.32;
 
 interface PixelXY {
   x?: number;
@@ -222,6 +220,8 @@ export class VolumeProfileController {
     // scroll/zoom/tick ne le signale autrement, d'où l'observer dédié.
     this.resizeObserver = new ResizeObserver(this.markDirty);
     this.resizeObserver.observe(this.container);
+    const pane = this.chart.getDom(CANDLE_PANE_ID);
+    if (pane) this.resizeObserver.observe(pane);
     // Import différé : le chemin initial ne porte que cet appel.
     void import("../data/intrabar")
       .then(({ creerClientIntrabar }) => {
@@ -248,7 +248,7 @@ export class VolumeProfileController {
     this.clearCanvas();
   }
 
-  private readonly onViewport = (): void => {
+  readonly onViewport = (): void => {
     this.markDirty();
     this.render();
   };
@@ -323,13 +323,21 @@ export class VolumeProfileController {
     const down = lireTokenCanvas("--down", "#ef4444");
     const accent = lireTokenCanvas("--accent", "#f5c518");
 
-    const maxBarW = width * MAX_WIDTH_FRAC;
-    const xRight = left + width; // histogramme ancré au bord droit du pane
+    // Le pane entier inclut l'axe. Pendant le redimensionnement, sa largeur peut
+    // encore être l'ancienne : ne jamais empiéter sur les prix, même une frame.
+    const debut = this.chart.getSize(CANDLE_PANE_ID)?.width ?? cssW;
+    const bande = cssW - debut;
+    if (bande < 24) return;
+    const xRight = cssW - 3;
+    const legendeDessous = bande >= 110 && cssH - top - height >= 110;
+    const maxBarW = bande - (legendeDessous ? 8 : 20);
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(left, top, width, height);
+    ctx.rect(left, top, cssW - left, height);
     ctx.clip();
+    ctx.fillStyle = lireTokenCanvas("--border", "#292d39");
+    ctx.fillRect(debut, top, 1, height);
 
     // Bandeau Value Area (léger voile sur la zone 70 %) : conversion prix->y par
     // valeur via convertToPixel (correcte en échelle log/%, pas seulement linéaire).
@@ -341,8 +349,10 @@ export class VolumeProfileController {
       Number.isFinite(yVAtop) &&
       Number.isFinite(yVAbot)
     ) {
-      ctx.fillStyle = "rgba(148,163,184,0.06)";
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.045;
       ctx.fillRect(left, Math.min(yVAtop, yVAbot), width, Math.abs(yVAbot - yVAtop));
+      ctx.globalAlpha = 1;
     }
 
     // Barres horizontales : buy (teinte up) + sell (teinte down) empilées, ancrées à droite.
@@ -384,12 +394,31 @@ export class VolumeProfileController {
 
     ctx.restore();
 
-    // Légende discrète.
+    // La provenance du calcul reste dans la bande. S'il manque un sous-pane
+    // pour la loger, elle longe le bord plutôt que de recouvrir les bougies.
+    ctx.save();
     ctx.fillStyle = lireTokenCanvas("--text-dim", "#9ca3af");
-    ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
-    ctx.textAlign = "right";
+    ctx.font = `11px ${lireTokenCanvas("--font-display", "system-ui")}`;
+    ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText("Profil Vol (plage visible) · POC", xRight - 4, top + 4);
-    ctx.fillText(vue?.libelle ?? "≈ réparti sur la bougie", xRight - 4, top + 17);
+    const libelle = vue?.libelle ?? "≈ réparti sur la bougie";
+    if (legendeDessous) {
+      let y = top + height + 6;
+      ctx.fillText("Profil visible · POC", debut + 6, y, bande - 10);
+      let ligne = "";
+      for (const mot of libelle.split(" ")) {
+        const suite = ligne ? `${ligne} ${mot}` : mot;
+        if (ligne && ctx.measureText(suite).width > bande - 10) {
+          ctx.fillText(ligne, debut + 6, y += 15);
+          ligne = mot;
+        } else ligne = suite;
+      }
+      ctx.fillText(ligne, debut + 6, y + 15);
+    } else {
+      ctx.translate(debut + 2, top + height - 4);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(libelle, 0, 0, height - 8);
+    }
+    ctx.restore();
   }
 }

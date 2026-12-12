@@ -28,6 +28,8 @@ type IndicatorParams = Record<string, number | boolean | string>;
  * (pas d'`instanceId`) ; on l'étend donc localement côté app.
  */
 export interface ActiveIndicator extends IndicatorInstance {
+  /** Masquage visuel du calque uniquement. Les réglages et les alertes restent actifs. */
+  masque?: boolean;
   /** Identité stable de l'instance (base « defId-hashParams » + suffixe d'unicité). */
   instanceId: string;
   /**
@@ -159,7 +161,7 @@ function uniqueId(base: string, used: Set<string>): string {
 }
 
 /** Élément entrant potentiellement déjà identifié (persistance) ou non (défaut). */
-type MaybeIdentified = IndicatorInstance & { instanceId?: string; couleurIdx?: number };
+type MaybeIdentified = IndicatorInstance & { instanceId?: string; couleurIdx?: number; masque?: boolean };
 
 /**
  * Attribue un `instanceId` stable et UNIQUE à chaque élément : réutilise
@@ -202,7 +204,7 @@ function assignInstanceIds(list: ReadonlyArray<MaybeIdentified>): ActiveIndicato
     const persistee = degenere ? null : persistees[i] ?? null;
     const couleurIdx = persistee ?? prochainIndexCouleur(occupationCouleurs(placees));
     placees.push({ defId: item.defId, couleurIdx });
-    out.push({ instanceId, defId: item.defId, params: item.params, couleurIdx });
+    out.push({ instanceId, defId: item.defId, params: item.params, couleurIdx, ...(item.masque === true ? { masque: true } : {}) });
   });
   return out;
 }
@@ -224,6 +226,7 @@ export function migratePersistedIndicators(raw: unknown): ActiveIndicator[] {
       params?: unknown;
       instanceId?: unknown;
       couleurIdx?: unknown;
+      masque?: unknown;
     };
     if (typeof e.defId !== "string" || getIndicator(e.defId) === undefined) continue;
     const params: IndicatorParams =
@@ -235,6 +238,7 @@ export function migratePersistedIndicators(raw: unknown): ActiveIndicator[] {
       identified.instanceId = e.instanceId;
     }
     if (typeof e.couleurIdx === "number") identified.couleurIdx = e.couleurIdx;
+    if (e.masque === true) identified.masque = true;
     valid.push(identified);
   }
   return assignInstanceIds(valid);
@@ -248,6 +252,8 @@ export interface IndicatorsState {
   append: (instances: readonly IndicatorInstance[]) => string[];
   /** Retire l'instance identifiée. */
   remove: (instanceId: string) => void;
+  /** Conserve l'instance en place dans la sélection et dans les sauvegardes. */
+  basculerVisibilite: (instanceId: string) => void;
   /** Duplique une instance (params clonés, nouvel instanceId), insérée juste après. */
   duplicate: (instanceId: string) => void;
   /** Remplace les params d'une instance (instanceId INCHANGÉ → override en place). */
@@ -262,7 +268,7 @@ export interface IndicatorsState {
    * Remplace toute la liste (restauration depuis localStorage) ; réattribue les
    * instanceId, et les couleurs manquantes (celles déjà persistées sont gardées).
    */
-  setAll: (indicators: Array<IndicatorInstance & { couleurIdx?: number }>) => void;
+  setAll: (indicators: MaybeIdentified[]) => void;
   /** Réordonne les instances selon l'ordre d'instanceId fourni (drag des en-têtes de
    * pane, cf. chart/paneHeaders.tsx). Toute instance absente de `order` est ajoutée
    * en fin (garde-fou anti-perte). */
@@ -305,6 +311,14 @@ export const indicatorsStore = createStore<IndicatorsState>((set, get) => ({
     set({ indicators: get().indicators.filter((i) => i.instanceId !== instanceId) });
   },
 
+  basculerVisibilite: (instanceId) => {
+    set({ indicators: get().indicators.map((i) => {
+      if (i.instanceId !== instanceId) return i;
+      const { masque, ...instance } = i;
+      return masque ? instance : { ...instance, masque: true };
+    }) });
+  },
+
   reorder: (order) => {
     const current = get().indicators;
     const byId = new Map(current.map((i) => [i.instanceId, i]));
@@ -343,7 +357,7 @@ export const indicatorsStore = createStore<IndicatorsState>((set, get) => ({
     set({
       indicators: get().indicators.map((i) =>
         i.instanceId === instanceId
-          ? { instanceId: i.instanceId, defId: i.defId, params, couleurIdx: i.couleurIdx }
+          ? { ...i, params }
           : i
       ),
     });

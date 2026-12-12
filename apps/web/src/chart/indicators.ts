@@ -316,6 +316,15 @@ function ensureRegistered(def: IndicatorDef, name: string, instanceId: string): 
     //  - points    -> marqueurs circulaires (SAR, fractals, pivotHighLow…) ;
     //  - line/area/band et tout style inconnu -> ligne (dégradation propre, jamais cassante).
     if (o.style === "histogram") {
+      // Volume brut seulement : la couleur reprend le sens de la bougie, pas un flux acheteur/vendeur.
+      if (def.id === "volume") {
+        return { key: o.key, title: `${o.name}: `, type: "bar", baseValue: 0,
+          styles: ({ current }, _indicator, { ohlc }) => {
+            const c = current.kLineData;
+            return { color: !c || c.close === c.open ? ohlc.noChangeColor : c.close > c.open ? ohlc.upColor : ohlc.downColor };
+          },
+        };
+      }
       return { key: o.key, title: `${o.name}: `, type: "bar", baseValue: 0, styles };
     }
     if (o.style === "points") {

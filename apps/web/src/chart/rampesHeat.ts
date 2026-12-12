@@ -115,9 +115,9 @@ export function rampePourTheme(
 ): ReadonlyArray<readonly [number, number, number]> {
   if (theme === "bloomberg") return RAMPE_BLOOMBERG;
   if (theme === "matrix") return RAMPE_MATRIX;
-  if (theme === "dark" || theme === "aurora") return VIRIDIS;
-  // cute et tout thème à fond clair : viridis inversé (comportement historique de couleurRampe).
-  if (theme === "cute" || fondClair) return VIRIDIS_INVERSE;
+  if (theme === "dark" || theme === "aurora" || theme === "ocean" || theme === "ambre") return VIRIDIS;
+  // Thèmes à fond clair : viridis inversé (comportement historique de couleurRampe).
+  if (theme === "cute" || theme === "brume" || fondClair) return VIRIDIS_INVERSE;
   // Thème sombre inconnu : repli viridis direct.
   return VIRIDIS;
 }

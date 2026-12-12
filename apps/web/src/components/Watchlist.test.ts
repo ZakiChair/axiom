@@ -1,12 +1,12 @@
 /**
  * Règles PURES de lisibilité de la watchlist (env vitest node, pas de jsdom).
- * Le rendu (troncature réelle à 1440×240) est vérifié par e2e/corrections-revue.e2e.ts.
+ * Le rendu à 1440 px est vérifié par e2e/corrections-revue.e2e.ts.
  * La résolution des provenances vit hors React : testée ici à timers simulés, avec le vrai
  * routage des sondes, un cache de profondeur simulé et un réseau bouchonné (aucun appel réel).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExchangeId, Timeframe } from "@axiom/types";
-import { colonnesWatchlistPourLargeur, nouvelleSessionProvenances, suivreProvenancesFavoris } from "./Watchlist";
+import { colonnesWatchlistPourLargeur, deviseCommune, nouvelleSessionProvenances, suivreProvenancesFavoris } from "./Watchlist";
 import * as routing from "../data/marketRouting";
 import * as profondeur from "../data/profondeurHistorique";
 import * as ticker from "../data/ticker";
@@ -19,7 +19,16 @@ vi.mock("klinecharts", () => ({ registerOverlay: () => {} }));
 vi.mock("../chart/drawing", () => ({ getActiveChart: () => null, setFocusChart: () => {} }));
 
 describe("lisibilité watchlist", () => {
-  it("à 240 px (sidebar w-60) masque la sparkline et garde le Δ% 24h", () => {
+  it("n’abrège les instruments que si toute la liste partage une devise explicite", () => {
+    expect(deviseCommune(["BTCUSDT", "ETHUSDT", "SOLUSDT"])).toBe("USDT");
+    expect(deviseCommune(["BTCUSDC", "SOLUSDC"])).toBe("USDC");
+    expect(deviseCommune(["SOLUSDT", "SOLUSDC"])).toBe("");
+    expect(deviseCommune(["BTCUSDT", "SPY"])).toBe("");
+    expect(deviseCommune(["binance:ETHUSDT|/|binance:BTCUSDT"])).toBe("");
+    expect(deviseCommune([])).toBe("");
+  });
+
+  it("à 240 px masque la sparkline et garde le Δ% 24h", () => {
     const cols = colonnesWatchlistPourLargeur(240);
     expect(cols.change24h).toBe(true);
     expect(cols.spark).toBe(false);

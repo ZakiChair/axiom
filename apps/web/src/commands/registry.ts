@@ -17,13 +17,15 @@ import { INDICATORS } from "@axiom/indicators";
 import { marketStore } from "../store/market";
 import { indicatorsStore } from "../store/indicators";
 import { indicatorSetsStore } from "../store/indicatorSets";
-import { themeStore, THEMES, type ThemeId } from "../store/theme";
+import { themeStore } from "../store/theme";
+import { THEMES, THEME_LABEL } from "../store/themeCatalog";
 import { orderflowStore } from "../store/orderflow";
 import { volumeProfileStore } from "../store/volumeProfile";
 import { revenueStore } from "../store/revenue";
 import { derivativesUiStore } from "../store/derivatives-ui";
 import { indicatorMenuUiStore } from "../store/indicator-menu-ui";
 import { windowManagerStore } from "../store/windowManager";
+import { uiSectionsStore } from "../store/ui-sections";
 import { settingsUiStore } from "../store/settings-ui";
 import { exportChartImage, clearAllOverlays } from "../chart/drawing";
 import { QUOTE_ASSETS } from "../data/symbol";
@@ -240,13 +242,9 @@ export function commandeNavigation(nav: NavCommande): Commande {
 
 // ─────────────────────────── Recherche fuzzy (pur) ───────────────────────────
 
-/**
- * Normalisation de RECHERCHE : sans accents (NFD) et en minuscules — réutilise
- * `normaliserTexte` (même règle que le focus sidebar) pour que « saisonnalite »
- * matche « Saisonnalité » dans les deux sens.
- */
+/** Recherche insensible à la casse et aux accents. */
 function normaliserRecherche(s: string): string {
-  return normaliserTexte(s).toLowerCase();
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
 /**
@@ -312,35 +310,6 @@ export function rechercher(registre: readonly Commande[], requete: string): Comm
   return notes.map((n) => n.cmd);
 }
 
-// ─────────────────────────── Focus des panneaux (impératif) ───────────────────────────
-
-/** Normalise un texte pour comparaison : sans accents, en MAJUSCULES. */
-function normaliserTexte(s: string): string {
-  // ̀-ͯ = plage Unicode des diacritiques combinants (é → e, etc.).
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
-}
-
-/**
- * Amène un panneau de la sidebar à l'écran et le déplie s'il est replié, en le
- * repérant par le texte de son en-tête (ex. « WATCHLIST », « ALERTES »). Impératif :
- * les sections de la sidebar gèrent leur pli en interne (SidebarSection), sans store.
- */
-export function focusPanneauSidebar(titre: string): void {
-  const cible = normaliserTexte(titre);
-  const sections = document.querySelectorAll<HTMLElement>("aside section");
-  for (const section of sections) {
-    const header = section.querySelector("header");
-    if (header === null) continue;
-    if (normaliserTexte(header.textContent ?? "").includes(cible)) {
-      // Déplie si la section est repliée (bouton de bascule aria-expanded=false).
-      const toggle = header.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
-      toggle?.click();
-      section.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      return;
-    }
-  }
-}
-
 // ─────────────────────────── Extension additive (commandes tierces) ───────────────────────────
 
 /**
@@ -365,15 +334,6 @@ export function enregistrerCommandes(cmds: Commande[]): void {
 
 /** Timeframes proposés comme commandes (miroir des bascules de la Toolbar). */
 const TF_COMMANDES: Timeframe[] = ["1m", "5m", "15m", "1h", "4h", "1d", "1w", "1M", "3M", "6M", "12M"];
-
-/** Libellés lisibles des thèmes (ordre = THEMES). */
-const THEME_LABEL: Record<ThemeId, string> = {
-  dark: "Sombre",
-  bloomberg: "Bloomberg",
-  matrix: "Matrix",
-  cute: "Cute",
-  aurora: "Aurora",
-};
 
 /**
  * Construit la liste complète des commandes statiques. Appelée UNE fois (les actions
@@ -468,11 +428,11 @@ export function construireRegistre(): Commande[] {
     {
       id: "panneau:watchlist",
       mnemonique: "MON",
-      libelle: "Watchlist (focus)",
+      libelle: "Liste de suivi (watchlist)",
       categorie: "panneau",
       motsCles: ["watchlist", "monitor", "favoris", "paires"],
-      apercu: "Fait défiler jusqu'à la watchlist",
-      action: () => focusPanneauSidebar("WATCHLIST"),
+      apercu: "Ouvre la liste de suivi",
+      action: () => uiSectionsStore.getState().focus("Watchlist"),
     },
     {
       id: "panneau:macro",
@@ -510,7 +470,7 @@ export function construireRegistre(): Commande[] {
       categorie: "panneau",
       motsCles: ["sante", "health", "statut", "quotas", "ws", "poll"],
       apercu: "Fait défiler jusqu'au panneau de santé",
-      action: () => focusPanneauSidebar("SANTE"),
+      action: () => uiSectionsStore.getState().focus("Santé sources"),
     },
     {
       id: "panneau:alertes",
@@ -519,7 +479,7 @@ export function construireRegistre(): Commande[] {
       categorie: "panneau",
       motsCles: ["alertes", "alerts", "alarmes", "conditions"],
       apercu: "Fait défiler jusqu'au panneau des alertes",
-      action: () => focusPanneauSidebar("ALERTES"),
+      action: () => uiSectionsStore.getState().focus("Alertes"),
     },
     {
       id: "panneau:reglages",
@@ -564,7 +524,9 @@ export function construireRegistre(): Commande[] {
       categorie: "action",
       motsCles: ["effacer", "dessins", "overlays", "clear", "nettoyer"],
       apercu: "Supprime tous les tracés du graphe",
-      action: () => clearAllOverlays(),
+      action: () => {
+        if (window.confirm("Effacer définitivement tous les dessins du graphique actif ?")) clearAllOverlays();
+      },
     },
     {
       id: "action:orderflow",

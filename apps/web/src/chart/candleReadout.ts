@@ -109,7 +109,6 @@ export class CandleReadout {
     // Colonnes et gouttière ne jouent qu'en grille (mise en page téléphone, cf. `montrer`).
     this.box.style.cssText =
       "position:absolute;pointer-events:none;z-index:29;display:none;white-space:nowrap;" +
-      "font-family:ui-monospace,monospace;font-size:10px;line-height:1.35;padding:4px 6px;" +
       `border-radius:4px;background:${FOND};overflow:hidden;` +
       "grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;" +
       "border:1px solid var(--border);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,0.25);";
@@ -175,6 +174,9 @@ export class CandleReadout {
     // Sur téléphone, trois lignes (grille à deux colonnes) et une largeur bornée libèrent le
     // point inspecté.
     const largeurMax = `${Math.max(0, this.container.clientWidth - 8)}px`;
+    // Conserver la géométrie compacte de l'encart tactile et de son bouton d'alerte.
+    this.box.style.font = mobile ? "10px/1.35 ui-monospace,monospace" : "12px/1.45 var(--font-display)";
+    this.box.style.padding = mobile ? "4px 6px" : "6px 8px";
     this.box.style.display = mobile ? "grid" : "block";
     this.box.style.maxWidth = largeurMax;
     // Avec un texte : toute la largeur, et un fond OPAQUE (à 92 %, bandeau, bougies et rangées du

@@ -11,9 +11,8 @@
  */
 import { createStore } from "zustand/vanilla";
 
-/** Thèmes disponibles (ordre = ordre d'affichage dans le sélecteur). */
-export const THEMES = ["dark", "bloomberg", "matrix", "cute", "aurora"] as const;
-export type ThemeId = (typeof THEMES)[number];
+import { THEMES, type ThemeId } from "./themeCatalog";
+export { THEMES, type ThemeId } from "./themeCatalog";
 
 /** Clé localStorage dédiée au thème. */
 const STORAGE_KEY = "axiom:theme";

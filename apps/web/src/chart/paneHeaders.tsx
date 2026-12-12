@@ -127,6 +127,7 @@ export function majBadgeStatut(ligne: HTMLElement, statut: StatutIndicateur | nu
 function panesSepares(): EnTetePane[] {
   const result: EnTetePane[] = [];
   for (const inst of indicatorsStore.getState().indicators) {
+    if (inst.masque) continue;
     const def = getIndicator(inst.defId);
     if (!def || def.pane === "overlay") continue;
     result.push({

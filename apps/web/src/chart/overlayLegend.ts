@@ -54,6 +54,7 @@ interface EntreeLegende {
 export function overlayIndicators(indicators: readonly ActiveIndicator[]): EntreeLegende[] {
   const result: EntreeLegende[] = [];
   for (const inst of indicators) {
+    if (inst.masque) continue;
     const def = getIndicator(inst.defId);
     if (!def || def.pane !== "overlay") continue;
     result.push({

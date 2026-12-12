@@ -16,6 +16,9 @@ import { createStore } from "zustand/vanilla";
 export interface UiSectionsState {
   /** État ouvert (true) / replié (false) par TITRE de section ; clé absente => défaut du composant. */
   open: Record<string, boolean>;
+  /** Demande de navigation éphémère, consommée au montage du panneau même si le module est différé. */
+  target: string | null;
+  focus: (id: string) => void;
   /**
    * Bascule une section. `fallbackOpen` = `defaultOpen` du composant, utilisé comme
    * valeur de départ quand la section n'a encore jamais été (dé)pliée manuellement.
@@ -29,6 +32,8 @@ export interface UiSectionsState {
 
 export const uiSectionsStore = createStore<UiSectionsState>((set, get) => ({
   open: {},
+  target: null,
+  focus: (id) => set({ target: id, open: { ...get().open, [id]: true } }),
 
   toggle: (id, fallbackOpen) => {
     const current = get().open[id] ?? fallbackOpen;

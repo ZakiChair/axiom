@@ -96,9 +96,31 @@ export function connectWsLoop(o: WsLoopOptions): Unsubscribe {
     }, Math.min(staleMs, WATCHDOG_PERIOD_MS));
   };
 
+  const reconnecter = (): void => {
+    clearStable();
+    clearWatchdog();
+    if (closedByUser) {
+      healthStore.getState().setEtat(o.source, "closed");
+      return;
+    }
+    const delay = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** attempt);
+    attempt += 1;
+    healthStore.getState().setEtat(o.source, "reconnecting");
+    reconnectTimer = setTimeout(connect, delay);
+  };
+
   const connect = (): void => {
     healthStore.getState().setEtat(o.source, "reconnecting");
-    const socket = new WebSocket(o.url);
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(o.url);
+    } catch {
+      // Un navigateur peut refuser la connexion dès le constructeur. Garder
+      // l'historique REST à l'écran et reprendre comme après une coupure.
+      healthStore.getState().marquerErreur(o.source, "WebSocket indisponible");
+      reconnecter();
+      return;
+    }
     ws = socket;
 
     socket.onopen = () => {
@@ -136,18 +158,7 @@ export function connectWsLoop(o: WsLoopOptions): Unsubscribe {
       socket.close();
     };
 
-    socket.onclose = () => {
-      clearStable();
-      clearWatchdog();
-      if (closedByUser) {
-        healthStore.getState().setEtat(o.source, "closed");
-        return;
-      }
-      const delay = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** attempt);
-      attempt += 1;
-      healthStore.getState().setEtat(o.source, "reconnecting");
-      reconnectTimer = setTimeout(connect, delay);
-    };
+    socket.onclose = reconnecter;
   };
 
   connect();

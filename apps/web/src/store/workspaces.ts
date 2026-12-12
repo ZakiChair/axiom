@@ -87,6 +87,7 @@ function snapshot(): WorkspaceContent {
     timeframe: m.timeframe,
     indicators: indicatorsStore.getState().indicators.map((i) => ({
       instanceId: i.instanceId,
+      ...(i.masque ? { masque: true } : {}),
       defId: i.defId,
       params: { ...i.params },
       // La couleur fait partie de l'agencement : réappliquer un workspace doit rendre

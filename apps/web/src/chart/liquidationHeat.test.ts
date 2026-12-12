@@ -488,15 +488,17 @@ describe("couleurRampeArrets", () => {
 });
 
 describe("rampePourTheme", () => {
-  it("dark et aurora → viridis direct (jaune = max)", () => {
-    for (const th of ["dark", "aurora"]) {
+  it("graphite, aurora, océan et ambre → viridis direct (jaune = max)", () => {
+    for (const th of ["dark", "aurora", "ocean", "ambre"]) {
       expect(couleurRampeArrets(0, rampePourTheme(th, false))).toEqual(couleurViridis(0));
       expect(couleurRampeArrets(1, rampePourTheme(th, false))).toEqual(couleurViridis(1));
     }
   });
-  it("cute et tout thème à fond clair → viridis inversé", () => {
-    expect(couleurRampeArrets(1, rampePourTheme("cute", false))).toEqual(couleurViridis(0)); // max → violet
-    expect(couleurRampeArrets(0, rampePourTheme("cute", false))).toEqual(couleurViridis(1)); // min → jaune
+  it("cute, brume et tout thème à fond clair → viridis inversé", () => {
+    for (const th of ["cute", "brume"]) {
+      expect(couleurRampeArrets(1, rampePourTheme(th, false))).toEqual(couleurViridis(0)); // max → violet
+      expect(couleurRampeArrets(0, rampePourTheme(th, false))).toEqual(couleurViridis(1)); // min → jaune
+    }
     // thème inconnu à fond clair : même repli inversé.
     expect(couleurRampeArrets(1, rampePourTheme("inconnu", true))).toEqual(couleurViridis(0));
   });
@@ -519,10 +521,15 @@ describe("teinteEstPourTheme — la teinte EST contraste avec la rampe du thème
   it("bloomberg (rampe ambre) : teinte froide, PAS l'orange", () => {
     expect(teinteEstPourTheme("bloomberg")).toEqual([96, 165, 250]);
   });
+  it("Brume fonce les estimations pour garder le contraste sur le fond blanc", () => {
+    expect(teinteEstPourTheme("brume")).toEqual([147, 81, 0]);
+  });
   it("matrix (rampe verte) et défaut (viridis) : orange", () => {
     expect(teinteEstPourTheme("matrix")).toEqual([245, 158, 11]);
     expect(teinteEstPourTheme("dark")).toEqual([245, 158, 11]);
     expect(teinteEstPourTheme("aurora")).toEqual([245, 158, 11]);
+    expect(teinteEstPourTheme("ocean")).toEqual([245, 158, 11]);
+    expect(teinteEstPourTheme("ambre")).toEqual([245, 158, 11]);
   });
 });
 

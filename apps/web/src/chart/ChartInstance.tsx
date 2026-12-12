@@ -18,12 +18,14 @@
  * Flux inchangé (par instance) : backfill REST → applyNewData, puis WS → updateData
  * IMPÉRATIF (aucun re-render React sur tick). API KLineChart v9.8.x confirmée.
  */
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   dispose,
   init,
   ActionType,
+  CandleType,
   DomPosition,
+  LineType,
   LoadDataType,
   TooltipShowRule,
   YAxisType,
@@ -33,7 +35,7 @@ import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 import type { Candle, ExchangeId, Timeframe, Unsubscribe } from "@axiom/types";
 import { getAdapter, supportedTimeframesFor } from "../data/adapters";
-import { resolveMarketCandidatesProgressifs } from "../data/marketRouting";
+import { fetchMarketCatalog, resolveMarketCandidatesProgressifs } from "../data/marketRouting";
 import { PLAFOND_BOUGIES_GRAPHE } from "../data/profondeurHistorique";
 import { fetchKlinesTwelveData } from "../data/twelvedata";
 import { chargerAuCreneau, chargerAvecRepli, chargerPageAncienne, type MarcheCharge } from "./routageMarche";
@@ -59,6 +61,7 @@ import { revenueStore } from "../store/revenue";
 import { macroOverlayStore } from "../store/macro-overlays";
 import { macroHistoryStore } from "../store/macroHistory";
 import { themeStore } from "../store/theme";
+import { chartStyleStore, type ChartMode } from "../store/chartStyle";
 import { chartLayoutStore, visibleSlotCount } from "../store/chart-layout";
 import { refSymbolStore } from "../store/refSymbol";
 import { ccdataKeyStore } from "../store/ccdata";
@@ -566,8 +569,12 @@ type SubscribeKlineAvecResync = (
   onResync?: (candles: Candle[]) => void,
 ) => Unsubscribe;
 
+function typePrix(mode: ChartMode): CandleType {
+  return mode === "line" ? CandleType.Area : CandleType.CandleSolid;
+}
+
 /**
- * Applique la palette du thème courant au graphe (bougies/grille/axes/crosshair + fond).
+ * Applique la palette du thème courant au graphe (prix/grille/axes/crosshair + fond).
  * `hautInfobulle` : ordonnée courante de l'infobulle du pane des prix, reposée telle quelle.
  */
 function applyChartTheme(chart: KLineChartInstance, chartDom: HTMLElement, hautInfobulle: number): void {
@@ -596,16 +603,31 @@ function applyChartTheme(chart: KLineChartInstance, chartDom: HTMLElement, hautI
   // (revue du 2026-08-01 § 6.4). L'identité reste sur tout le chrome autour du graphe.
   chartDom.style.backgroundImage = "";
 
+  const ligneGrille = { color: grid, style: LineType.Solid };
+  const axe = {
+    axisLine: { color: border },
+    tickLine: { show: false },
+    tickText: { color: textDim, family: font, marginStart: 8, marginEnd: 8 },
+  };
   chart.setStyles({
-    grid: { horizontal: { color: grid }, vertical: { color: grid } },
-    // Légende native (nom + valeur) laissée aux défauts KLineChart (showName/showParams) :
-    // elle est désormais la SEULE source du NOM d'indicateur — panes séparés ET overlays.
-    // Indispensable pour les overlays (EMA/BOLL) : leur en-tête DOM (chart/overlayLegend.ts)
-    // porte la PASTILLE de couleur d'instance et les actions (⚙ ✕), le nom restant ici pour
-    // ne pas l'imprimer deux fois.
-    // NB : la portée est forcément globale — klinecharts@9.8.12 lit showName depuis les styles
-    // GLOBAUX (getStyles().indicator.tooltip), un override par indicateur est ignoré.
+    grid: { horizontal: ligneGrille, vertical: ligneGrille },
     candle: {
+      type: typePrix(chartStyleStore.getState().mode),
+      area: {
+        value: "close",
+        smooth: false,
+        lineColor: accent,
+        lineSize: 2,
+        // KLineChart 9 trace le dégradé du bas du panneau au sommet de la courbe.
+        backgroundColor: [
+          { offset: 0, color: rgbaTokenCanvas("--accent", 0, accent) },
+          { offset: 1, color: rgbaTokenCanvas("--accent", 0.13, accent) },
+        ],
+        point: {
+          show: true, color: accent, radius: 3, animation: false,
+          rippleRadius: 6, rippleColor: rgbaTokenCanvas("--accent", 0.18, accent),
+        },
+      },
       // La légende OHLCV native est COUPÉE (`showRule: "none"`) : le bandeau de symbole et le
       // readout de bougie l'affichent déjà, elle faisait un troisième exemplaire — et surtout
       // elle poussait la légende des INDICATEURS sous ce bandeau, où elle était illisible
@@ -632,13 +654,16 @@ function applyChartTheme(chart: KLineChartInstance, chartDom: HTMLElement, hautI
         noChangeWickColor: textDim,
       },
       priceMark: {
-        high: { color: textDim, textFamily: font },
-        low: { color: textDim, textFamily: font },
-        last: { upColor: candleUp, downColor: candleDown, noChangeColor: textDim, text: { family: font } },
+        high: { color: textDim, textFamily: font, textSize: 11 },
+        low: { color: textDim, textFamily: font, textSize: 11 },
+        last: {
+          upColor: up, downColor: down, noChangeColor: textDim,
+          text: { family: font, weight: 600, color: bg, borderRadius: 4, paddingLeft: 6, paddingRight: 6 },
+        },
       },
     },
-    xAxis: { axisLine: { color: border }, tickLine: { color: border }, tickText: { color: textDim, family: font } },
-    yAxis: { axisLine: { color: border }, tickLine: { color: border }, tickText: { color: textDim, family: font } },
+    xAxis: axe,
+    yAxis: axe,
     crosshair: {
       horizontal: {
         line: { color: crosshair },
@@ -676,6 +701,7 @@ function applyChartTheme(chart: KLineChartInstance, chartDom: HTMLElement, hautI
     // cliquable. NB : showName/showParams sont lus depuis les styles GLOBAUX en
     // 9.8.12 — un override par indicateur serait ignoré.
     indicator: {
+      ohlc: { upColor: rgbaTokenCanvas("--up", 0.76, up), downColor: rgbaTokenCanvas("--down", 0.76, down), noChangeColor: textDim },
       tooltip: { showName: false, showParams: false, text: { color: textDim, family: font, size: 11 } },
     },
     separator: { color: border },
@@ -806,6 +832,7 @@ export function ChartInstance({
   const layout = useStore(chartLayoutStore, (s) => s.layout);
   const orderflowEnabled = useStore(orderflowStore, (s) => s.enabled);
   const isMaster = role === "master";
+  const profilVisible = useStore(volumeProfileStore, (s) => isMaster && exchange !== "synthetic" && s.enabled);
   const isFocus = focus === slot;
   // Replay (roadmap 4.4) : ce slot est-il en rejeu ? `gen` (primitif) force le remontage
   // de l'effet à chaque start/seek/stop — c'est le mécanisme de suspension/reprise des WS
@@ -830,6 +857,9 @@ export function ChartInstance({
     // Grands nombres abrégés symétriquement en signe (volume piégé, CVD, OI, macro, revenus).
     const chart = init(chartDom, { customApi: { formatBigNumber: formatGrandNombre } });
     if (!chart) return;
+    // Les 80 px natifs absorbent un glisser entier en vue étroite. Réserver quatre
+    // bougies avant toute capture du cadrage, y compris au double montage de React.
+    chart.setOffsetRightDistance(4 * chart.getBarSpace());
     // Le contrôleur de navigation n'alourdit pas le chargement initial en mono-vue.
     let viewportDisposed = false;
     let viewportDemande = false;
@@ -875,10 +905,6 @@ export function ChartInstance({
     // Légende des indicateurs overlay (EMA/BOLL/VWAP ancré…) sur le pane prix : croix ✕
     // de suppression directe, même cycle de vie que paneHeaders (cf. chart/overlayLegend.ts).
     const overlayLegend = new OverlayLegend(chart, container);
-    const unsubscribePaneHeaders = indicatorsStore.subscribe(() => {
-      paneHeaders.sync();
-      overlayLegend.sync();
-    });
     paneHeaders.sync();
     overlayLegend.sync();
 
@@ -1020,9 +1046,10 @@ export function ChartInstance({
     // fait passer le bandeau sur deux rangées) : il est observé lui-même, et ne relance le
     // redimensionnement que si l'ordonnée de l'infobulle en dépend.
     const resizeObserver = new ResizeObserver((entrees) => {
-      if (entrees.some((e) => e.target === container) || mesurerHautInfobulle() !== hautInfobulle) resizeThrottle.trigger();
+      if (entrees.some((e) => e.target === container || e.target === chartDom) || mesurerHautInfobulle() !== hautInfobulle) resizeThrottle.trigger();
     });
     resizeObserver.observe(container);
+    resizeObserver.observe(chartDom);
     if (entete) resizeObserver.observe(entete);
     resizeThrottle.trigger();
     // Ce slot survolé publie le timestamp pointé ; les autres tracent la ligne.
@@ -1048,16 +1075,21 @@ export function ChartInstance({
       // simple, pas après un glissement, un appui long ou un second appui près du réticule.
       if (e.pointerType !== "touch") cacherEncart();
     };
-    // Nouveau toucher : le moteur efface son réticule quand le doigt se pose ailleurs, SANS le
-    // notifier (`OnCrosshairChange` n'est émis que pour un réticule posé). L'encart est donc masqué
-    // dès le contact, en phase de capture, avant le moteur ; si celui-ci garde son réticule (doigt
-    // posé à moins de 10 px), il le déplace sous le doigt et `onCrosshair` rouvre l'encart dans le
-    // même instant. LIMITE : doigt reposé exactement au même pixel, le réticule ne change pas, rien
-    // n'est notifié et l'encart reste masqué jusqu'au toucher suivant.
+    // KLineChart ne signale ni la disparition du réticule ni un second contact au même pixel.
+    // Laisser en place la lecture d'un contact inchangé, masquer les autres avant le moteur.
+    const avantToucher = (e: TouchEvent): void => {
+      const doigt = e.touches[0];
+      const reticule = encartMontre?.reticule;
+      if (doigt && e.touches.length === 1 && reticule?.paneId) {
+        const pane = chart.getDom(reticule.paneId, DomPosition.Main)?.getBoundingClientRect();
+        if (pane && doigt.clientX - pane.left === reticule.x && doigt.clientY - pane.top === reticule.y) return;
+      }
+      cacherEncart();
+    };
     // Garde : l'écouteur est sur `chartDom`, et l'encart est un enfant du CONTENEUR, pas de
     // `chartDom`. Un toucher sur son bouton d'alerte de zone n'arrive donc ni ici ni au moteur :
     // l'encart reste, le réticule aussi (prouvé par `e2e/mobile-alerte-zone.e2e.ts`).
-    chartDom.addEventListener("touchstart", cacherEncart, { capture: true, passive: true });
+    chartDom.addEventListener("touchstart", avantToucher, { capture: true, passive: true });
     chartDom.addEventListener("pointerenter", onPointerEnter);
     chartDom.addEventListener("pointerleave", onPointerLeave);
     chart.subscribeAction(ActionType.OnCrosshairChange, onCrosshair);
@@ -1143,7 +1175,6 @@ export function ChartInstance({
       unbindViewportSync();
       unbindPriceAlert();
       unsubscribeTheme();
-      unsubscribePaneHeaders();
       chart.unsubscribeAction(ActionType.OnDataReady, majHauteurs);
       paneHeaders.dispose();
       overlayLegend.dispose();
@@ -1153,7 +1184,7 @@ export function ChartInstance({
       candleReadout.dispose();
       chartDom.removeEventListener("pointerenter", onPointerEnter);
       chartDom.removeEventListener("pointerleave", onPointerLeave);
-      chartDom.removeEventListener("touchstart", cacherEncart, { capture: true });
+      chartDom.removeEventListener("touchstart", avantToucher, { capture: true });
       effacerReticule();
       unsubscribeXhairStore();
       unsubscribeXhairOptions();
@@ -1235,9 +1266,15 @@ export function ChartInstance({
 
     // Indicateurs : abonnement qui CAPTURE `exchange` (recréé à chaque changement de données
     // pour lire la bonne source). Chaque slot calcule sur SON buffer.
-    const unsubscribeIndicators = indicatorsStore.subscribe((state) => {
-      indicators.sync(state.indicators, store.getState().candles, exchange);
-    });
+    // Réconcilier les légendes APRÈS la création des panes. Sinon le bouton de l'instance
+    // réaffichée reste invisible jusqu'à la prochaine bougie, voire indéfiniment marché fermé.
+    const synchroniserCalques = (bougies: Candle[], forcer = false) => {
+      const visibles = indicatorsStore.getState().indicators.filter((i) => !i.masque);
+      indicators.sync(visibles, bougies, exchange, forcer);
+      paneHeaders.sync();
+      overlayLegend.sync();
+    };
+    const unsubscribeIndicators = indicatorsStore.subscribe(() => synchroniserCalques(store.getState().candles));
 
     // Symbole de référence des indicateurs croisés (statistical) : en changer modifie la clé
     // de cache aux `refClose` → recalcul immédiat des indicateurs affichés (sinon ils
@@ -1316,6 +1353,20 @@ export function ChartInstance({
     let unsubscribeMacro: (() => void) | null = null;
     let unsubscribeMacroHistory: (() => void) | null = null;
     let unsubscribeFib: (() => void) | null = null;
+
+    // La courbe recadre l'axe Y sur les clôtures. À largeur constante KLineChart
+    // n'émet pas OnVisibleRangeChange : réaligner aussi les calques canvas du slot.
+    const unsubscribeChartStyle = chartStyleStore.subscribe(({ mode }) => {
+      chart.setStyles({ candle: { type: typePrix(mode) } });
+      cacherEncart();
+      orderflow?.onViewport();
+      volumeProfile?.onViewport();
+      liqHeat?.onViewport();
+      depthHeat?.onViewport();
+      distLignes?.onViewport();
+      paperLignes?.onViewport();
+      niveauxLignes?.onViewport();
+    });
 
     if (isMaster) {
       compare = new CompareController(chart, exchange, timeframe);
@@ -1522,6 +1573,11 @@ export function ChartInstance({
           return;
         }
         if (exchange === "kraken") setLimiteKrakenVisible(true);
+        if (isMaster && !replayAdapter) {
+          void import("./prixRecents").then(({ garderReleve }) => {
+            if (!cancelled) garderReleve(requestedIdentity, candles);
+          }).catch(() => { /* Un aperçu hors ligne ne doit jamais interrompre la cotation. */ });
+        }
 
         // Préservation best-effort du cadrage (même source ET même actif — un changement
         // de TF conserve le zoom relatif). Sur un vrai changement d'actif, klinecharts ne
@@ -1549,15 +1605,7 @@ export function ChartInstance({
         // params inchangés doit être recalculée quand même, sinon elle garde
         // l'`extendData` de l'ANCIEN actif (échelle de prix potentiellement sans
         // rapport) et fausse l'auto-scale de l'axe Y du pane prix.
-        indicators.sync(indicatorsStore.getState().indicators, candles, exchange, true);
-        // `indicators.sync` ci-dessus est un appel DIRECT (pas une mutation
-        // `indicatorsStore`) : l'abonnement `unsubscribePaneHeaders` (effet MONTAGE) ne se
-        // déclenche donc pas ici. Pour des indicateurs déjà persistés, c'est le SEUL moment
-        // où leurs panes séparés sont réellement créés — sans cet appel, `paneHeaders.sync()`
-        // ne verrait pas les panes et les croix ✕/drag resteraient invisibles tant que
-        // l'utilisateur ne modifie pas `indicatorsStore` lui-même.
-        paneHeaders.sync();
-        overlayLegend.sync();
+        synchroniserCalques(candles, true);
         // Orderflow (si ce slot est focus + activé) : reseed CVD + trades.
         ensureOrderflow();
         orderflow?.onCandles();
@@ -1775,6 +1823,7 @@ export function ChartInstance({
       relanceExtension?.annuler();
       unsubscribeRefSymbol();
       unsubscribePriceScale();
+      unsubscribeChartStyle();
       unsubscribeFocusOf();
       unsubscribeOrderflow();
       unsubscribeCompare?.();
@@ -1831,7 +1880,7 @@ export function ChartInstance({
       ref={containerRef}
       data-mobile={mobile}
       data-unite={estSerieDominance ? "%" : undefined}
-      className={`relative h-full w-full ${isFocus ? "ring-1 ring-accent/70 ring-inset" : ""}`}
+      className={`relative h-full w-full bg-bg ${isFocus && layout !== "1" ? "ring-1 ring-accent/70 ring-inset" : ""}`}
       onPointerDownCapture={() => {
         if (chartLayoutStore.getState().focus !== slot) chartLayoutStore.getState().setFocus(slot);
         setFocusChart(slot);
@@ -1856,7 +1905,11 @@ export function ChartInstance({
         if (cible !== null) indicatorMenuUiStore.getState().ouvrirSurInstance(cible);
       }}
     >
-      <div ref={chartRef} className="absolute inset-0 touch-none" />
+      {/* Le profil a sa propre bande après l'axe. Le moteur garde la main sur le zoom et le défilement. */}
+      {/* Les chiffres tabulaires du terminal élargissent le texte du canvas à l'écran, mais
+          pas celui qui le mesure hors DOM (annotations AXIS). Garder la même police sur les deux. */}
+      <div ref={chartRef} className="absolute inset-0 touch-none"
+        style={{ right: profilVisible ? "clamp(44px, 14%, 156px)" : 0, fontVariantNumeric: "normal" }} />
       {/* Bannière REPLAY (roadmap 4.4) : visible tant que ce slot rejoue un jour passé. */}
       {replayLabel !== "" && (
         <div className="pointer-events-none absolute left-1/2 top-1 z-20 -translate-x-1/2 rounded border border-accent/60 bg-surface/90 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-accent backdrop-blur">
@@ -1901,13 +1954,23 @@ export function ChartInstance({
         </div>
       )}
       <ChartDataStatusOverlay
+        key={dataLoad.requestId}
         state={dataLoad}
+        apercu={isMaster && !replayGen}
         requested={{ exchange, symbol, timeframe }}
-        onRetry={() => setRetryRevision((revision) => revision + 1)}
+        onRetry={() => {
+          if (exchange !== "synthetic" && exchange !== "twelvedata" && !replayGen) {
+            // Un échec de catalogue est sinon réutilisé pendant 30 s.
+            void fetchMarketCatalog({ force: true });
+          }
+          setRetryRevision((revision) => revision + 1);
+        }}
       />
     </div>
   );
 }
+
+const ApercuCours = lazy(() => import("./ApercuCours").catch(() => ({ default: () => null })));
 
 function identityLabel(identity: MarketIdentity): string {
   return `${identity.symbol} · ${identity.timeframe} · ${identity.exchange}`;
@@ -1919,16 +1982,24 @@ function identityLabel(identity: MarketIdentity): string {
  * effet ne peut pas présenter ses bougies sous le nouvel en-tête React.
  */
 function ChartDataStatusOverlay({
+  apercu,
   state,
   requested,
   onRetry,
 }: {
+  apercu: boolean;
   state: MarketDataLoadState;
   requested: MarketIdentity;
   onRetry: () => void;
 }) {
   const requestMatches = sameMarketIdentity(state.requested, requested);
   const status = requestMatches && state.status !== "idle" ? state.status : "loading";
+  const [lent, setLent] = useState(false);
+  useEffect(() => {
+    if (status !== "loading") return;
+    const delai = window.setTimeout(() => setLent(true), 6000);
+    return () => window.clearTimeout(delai);
+  }, [status]);
   if (status === "ready" && sameMarketIdentity(state.loaded, requested)) return null;
 
   const hiddenSnapshot = state.loaded;
@@ -1943,11 +2014,11 @@ function ChartDataStatusOverlay({
       aria-live={isError ? "assertive" : "polite"}
       aria-busy={!isError}
     >
-      <div className="max-h-full max-w-sm overflow-y-auto rounded border border-border bg-surface px-4 py-3 text-center shadow-lg">
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-text">
-          {isError ? "Données indisponibles" : "Chargement des bougies…"}
+      <div className="chart-loading">
+        <p className="text-sm font-semibold text-text">
+          {isError ? "Données indisponibles" : lent ? "La source tarde à répondre" : "Chargement des bougies…"}
         </p>
-        <p className="mt-1 break-all font-mono text-[10px] text-text-dim">
+        <p className="mt-1 break-all text-xs text-text-dim">
           {identityLabel(requested)}
         </p>
         {isError && (
@@ -1964,13 +2035,14 @@ function ChartDataStatusOverlay({
               : `Anciennes données masquées : ${identityLabel(hiddenSnapshot)}.`}
           </p>
         )}
-        {isError && (
+        {apercu && <Suspense fallback={null}><ApercuCours marche={requested} /></Suspense>}
+        {(isError || lent) && (
           <button
             type="button"
             onClick={onRetry}
             className="mt-3 min-h-11 rounded border border-accent/60 bg-accent/15 px-3 py-1 text-[11px] font-semibold text-accent transition hover:bg-accent/25"
           >
-            Réessayer
+            {isError ? "Réessayer" : "Relancer le chargement"}
           </button>
         )}
       </div>

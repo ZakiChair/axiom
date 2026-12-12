@@ -9,8 +9,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../store/theme", () => ({
-  THEMES: ["dark", "bloomberg", "matrix", "cute", "aurora"] as const,
+vi.mock("../store/theme", async () => ({
+  ...await import("../store/themeCatalog"),
   themeStore: { getState: () => ({ theme: "dark", setTheme: () => {} }) },
 }));
 vi.mock("../chart/drawing", () => ({

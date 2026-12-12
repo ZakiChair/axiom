@@ -83,23 +83,30 @@ function monter(exchange: "binance" | "bybit", symbol: string, reference = MAINT
   marketStore.setState({ exchange, symbol, timeframe: "4h", candles });
 
   const textes: string[] = [];
+  const barres: number[] = [];
   const ctx = new Proxy(
-    { fillText: (t: string) => textes.push(t) } as Record<string, unknown>,
-    { get: (cible, cle) => (cle in cible ? cible[cle as string] : () => {}), set: () => true },
+    {
+      fillText: (t: string) => textes.push(t),
+      fillRect(x: number) {
+        if (ctx.fillStyle === "#10b981" || ctx.fillStyle === "#ef4444") barres.push(x);
+      },
+    } as Record<string, unknown>,
+    { get: (cible, cle) => (cle in cible ? cible[cle as string] : () => {}) },
   );
   const canvas = { style: {}, width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
   const container = { clientWidth: 800, clientHeight: 600 } as unknown as HTMLElement;
   const chart = {
+    getDom: () => null,
     subscribeAction: () => {},
     unsubscribeAction: () => {},
-    getSize: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+    getSize: (_id: string, zone?: string) => ({ left: 0, top: 0, width: zone === "main" ? 610 : 690, height: 500 }),
     getVisibleRange: () => ({ from: 0, to: candles.length }),
     convertToPixel: (p: { value?: number }) => ({ x: 0, y: 600 - (p.value ?? 0) }),
   } as unknown as Chart;
   const ctrl = new VolumeProfileController(chart, container, canvas);
   const rendre = (): void => (ctrl as unknown as { render: () => void }).render();
   const libelle = (): string | undefined => textes.at(-1);
-  return { ctrl, rendre, libelle, textes, candles };
+  return { ctrl, rendre, libelle, textes, candles, barres };
 }
 
 afterEach(() => {
@@ -108,6 +115,15 @@ afterEach(() => {
 });
 
 describe("VolumeProfileController — intrabar", () => {
+  it("trace toutes les barres après les bougies et leur axe des prix", () => {
+    const { ctrl, barres } = monter("bybit", "BTCUSDT");
+    ctrl.setEnabled(true);
+    ctrl.dispose();
+    expect(barres.length).toBeGreaterThan(0);
+    expect(Math.min(...barres)).toBeGreaterThanOrEqual(690);
+    expect(Math.max(...barres)).toBeLessThanOrEqual(800);
+  });
+
   it("Binance : repli « ≈ » au premier rendu, puis profil réparti par sous-bougie après chargement", async () => {
     vi.useFakeTimers({ now: MAINTENANT, toFake: ["setTimeout", "clearTimeout", "Date"] });
     const srv = installerServeur();

@@ -6,8 +6,8 @@
 import { describe, it, expect, vi } from "vitest";
 
 // Mocks nécessaires pour importer registry (via CommandPalette).
-vi.mock("../store/theme", () => ({
-  THEMES: ["dark", "bloomberg", "matrix", "cute", "aurora"] as const,
+vi.mock("../store/theme", async () => ({
+  ...await import("../store/themeCatalog"),
   themeStore: {
     getState: () => ({ theme: "dark", setTheme: () => {} }),
     subscribe: () => () => {},

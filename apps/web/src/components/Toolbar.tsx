@@ -17,6 +17,7 @@ import { uiSectionsStore } from "../store/ui-sections";
 import { tickerBandStore } from "../store/tickerBand";
 // Navigation vers les deux sections CryptoQuant (ni fenêtre, ni indicateur nouveau).
 import { cryptoquantUiStore, ENTREES_CQ, type CibleCq } from "../store/cryptoquantUi";
+import { ENTREE_FUT } from "../store/futuresHlUi";
 import {
   estNouvelle,
   menuWindowsGroupees,
@@ -262,7 +263,7 @@ export function entreeNeuve(f: EntreeFonction): boolean {
  * panneau (revue du 2026-08-01 § 6.1). TICKER, qui n'est pas une fenêtre du registre,
  * rejoint « Outils ».
  *
- * Les entrées spéciales (ALRT, TICKER, CQTAKR, CQMINE) sont ajoutées À LA SUITE des fenêtres de
+ * Les entrées spéciales (ALRT, TICKER, FUT, CQTAKR, CQMINE) sont ajoutées À LA SUITE des fenêtres de
  * leur groupe : le tri par mnémonique de `menuWindowsGroupees()` ne porte que sur le
  * registre, et les intercaler par ordre alphabétique les noierait parmi les fenêtres.
  * Exporté pour les tests (aucun rendu React possible en environnement node).
@@ -280,7 +281,7 @@ export const SECTIONS_FONCTIONS: { groupe: string; entrees: EntreeFonction[] }[]
         ouvrir: () => windowManagerStore.getState().openWindow(w.id),
       })),
       ...(section.groupe === "Outils" ? [ALERTES_ENTREE, TICKER_ENTREE] : []),
-      ...(section.groupe === "Marché & dérivés" ? [entreeCq("takers")] : []),
+      ...(section.groupe === "Marché & dérivés" ? [ENTREE_FUT, entreeCq("takers")] : []),
       ...(section.groupe === "On-chain & stablecoins" ? [entreeCq("mineurs")] : []),
     ],
   })

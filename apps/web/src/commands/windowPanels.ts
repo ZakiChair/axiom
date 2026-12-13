@@ -16,6 +16,7 @@ import type { Commande } from "./registry";
 import { cryptoquantUiStore, ENTREES_CQ, type CibleCq } from "../store/cryptoquantUi";
 import { windowManagerStore } from "../store/windowManager";
 import { marketMapUiStore } from "../store/marketmap-ui";
+import { ENTREE_FUT } from "../store/futuresHlUi";
 
 /** Bascule d’ouverture d’une fenêtre du registre Launchpad. */
 function basculer(id: string): () => void {
@@ -598,10 +599,21 @@ export const windowPanelCommands: Commande[] = [
       "cascade",
       "squeeze",
       "perp",
-      "binance",
+      "bybit",
+      "okx",
+      "hyperliquid",
     ],
-    apercu: "Ouvre / ferme le flux de liquidations perp Binance (long/short)",
+    apercu: "Ouvre les liquidations et les contrats perpétuels Hyperliquid",
     action: basculer("liquidations"),
+  },
+  {
+    id: "panneau:futures-hl",
+    mnemonique: ENTREE_FUT.mnemonique,
+    libelle: ENTREE_FUT.libelle,
+    categorie: "panneau",
+    motsCles: ["perp", "long", "short", "liquidations", "positions", "fermetures", "funding", "adresse"],
+    apercu: "Analyse par actif les positions et les exécutions observées sur Hyperliquid",
+    action: ENTREE_FUT.ouvrir,
   },
 
   // ─── Sections CryptoQuant (navigation intra-fenêtre, aucune fenêtre nouvelle) ───

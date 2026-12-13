@@ -1,0 +1,94 @@
+/* La fenêtre LIQ est redimensionnable, même sur grand écran. */
+.futures-hl {
+  container: futures / inline-size;
+  min-width: 0;
+  padding: 6px 12px 14px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.futures-hl > * + * { margin-top: 6px; }
+.futures-hl :is(button,select):focus-visible { outline: 2px solid var(--window-accent); outline-offset: 1px; }
+.futures-hl :is(.fut-choix,.fut-adresse,.fut-couverture,.fut-filtres,.fut-identite,.fut-detail,.fut-pages,.fut-repartition) {
+  display: flex;
+  gap: 4px 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.futures-hl .fut-choix select { flex: 1 1 110px; font-weight: 650; }
+.fut-adresse input { flex: 1 1 132px; }
+.fut-adresse p { width: 100%; font-size: 11px; }
+.fut-adresse p:not([role=alert]) { color: var(--text-dim); }
+.fut-indicateurs {
+  display: grid;
+  grid-template-columns: 1.25fr repeat(3, minmax(0, 1fr));
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--window-edge);
+  border-radius: 9px;
+  gap: 6px;
+  align-items: center;
+  text-align: right;
+}
+.fut-indicateurs > :first-child { text-align: left; }
+.fut-indicateurs dt, .fut-couverture, .fut-filtres > span, .fut-detail, .fut-identite span {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.fut-indicateurs dd:first-of-type { font-size: 13px; font-weight: 620; }
+.fut-indicateurs > div:first-child dd:first-of-type { font-size: 15px; }
+.fut-indicateurs dd + dd { font-size: 10px; }
+.fut-couverture span:first-child { color: var(--text); font-weight: 560; }
+.fut-repartition { font-weight: 590; }
+.fut-repartition > div { width: 100%; border-radius: 4px; overflow: hidden; background: var(--down); }
+.fut-repartition > div > div { height: 5px; background: var(--up); }
+.fut-filtres select { flex: 1 1 144px; }
+.fut-lignes { border-block: 1px solid var(--window-edge); }
+.fut-lignes li { padding: 6px 0; }
+.fut-lignes li + li { border-top: 1px solid var(--border); }
+.fut-lignes li:hover { background: var(--window-shade); }
+.fut-identite strong:last-child { margin-inline-start: auto; }
+.fut-identite button {
+  color: var(--window-accent);
+  font-family: ui-monospace, monospace;
+  line-height: 22px;
+  font-size: 11px;
+}
+.fut-identite button:hover { text-decoration: underline; }
+.futures-hl .fut-detail { justify-content: start; gap: 3px 12px; }
+.fut-detail b:not([class]) { color: var(--text); font-weight: 520; }
+.futures-hl > .axiom-note-source { margin-block: 10px; }
+.axiom-mobile .futures-hl :is(.fut-identite button, .fut-detail, .fut-couverture, .fut-indicateurs dt) { font-size: 12px; }
+.axiom-mobile .futures-hl :is(button, select) { min-height: 44px; }
+.axiom-window-body:has(> .futures-hl) > .axiom-entete-fenetre {
+  padding: 4px 12px;
+}
+.axiom-window-body:has(> .futures-hl) > .axiom-entete-fenetre > div:first-child {
+  flex-basis: 150px;
+}
+.axiom-window-body:has(> .futures-hl) > .axiom-onglets { padding-block: 4px; }
+.fut-repartition button {
+  padding: 4px 8px;
+  min-height: 28px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.fut-repartition button:hover { background: var(--window-hover); }
+.fut-repartition button[aria-pressed=true] { background: var(--window-select); }
+.futures-hl .fut-repartition { gap: 3px; }
+.futures-hl .fut-choix button::first-letter { text-transform: uppercase; }
+@container futures (width < 390px) {
+  .futures-hl .axiom-segmente button.flex-1 { padding-inline: 4px; }
+  .futures-hl .fut-identite { gap: 3px 6px; }
+  .futures-hl .fut-choix { column-gap: 5px; }
+  .fut-choix .fut-verbe { display: none; }
+  .futures-hl .fut-choix button { padding-inline: 4px; }
+  .fut-repartition button { padding-inline: 2px; font-size: 11px; }
+  .fut-indicateurs { grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+  .fut-indicateurs > div:first-child { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; }
+  .fut-indicateurs > div:nth-child(2) { text-align: left; }
+  .fut-indicateurs > div:nth-child(3) { text-align: center; }
+  .futures-hl .fut-filtres select { flex-basis: 100%; }
+}

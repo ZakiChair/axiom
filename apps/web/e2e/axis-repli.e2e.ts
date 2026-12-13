@@ -35,7 +35,21 @@ for (const largeur of [1366, 320]) {
     await page.reload();
     await ouvrir();
     await expect(mode).toHaveAttribute("aria-pressed", "true");
+    const persistance = menu.getByRole("button", { name: "3 clôtures", exact: true });
+    await persistance.click();
+    await expect(mode).toHaveAttribute("aria-pressed", "false");
+    await expect(persistance).toHaveAttribute("aria-pressed", "true");
+    await expect(menu.getByText(/trois clôtures de suite/)).toBeVisible();
+    await expect(menu.getByText(/signaux plus tardifs/)).toBeVisible();
+    await expect.poll(() => menu.evaluate(el => el.querySelector(".strategies-contenu")!.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({path: testInfo.outputPath("trois-clotures.png")});
+    await menu.getByRole("button", {name: "Voir le dernier signal"}).click();
+    await expect(page.getByText(/AXIS · (Achat|Vente) · bougie du/)).toBeVisible();
+    await page.reload();
+    await ouvrir();
+    await expect(persistance).toHaveAttribute("aria-pressed", "true");
     await menu.getByRole("button", {name: "Éditer les paramètres"}).click();
+    await expect(menu.getByText("Trois clôtures acheteuses et vente confirmée")).toHaveCount(0);
     const achat = menu.getByRole("spinbutton", {name: "Achat si score ≥"});
     await achat.press("ArrowDown");
     await expect(achat).toHaveValue("4");
@@ -44,6 +58,7 @@ for (const largeur of [1366, 320]) {
     await menu.getByRole("button", {name: "Classique", exact: true}).click();
     await expect(achat).toHaveValue("4");
     await expect(mode).toHaveAttribute("aria-pressed", "false");
+    await expect(persistance).toHaveAttribute("aria-pressed", "false");
   });
 }
 

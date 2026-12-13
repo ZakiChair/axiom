@@ -80,9 +80,10 @@ describe("amorceRun : bougies chargées avant la plage", () => {
     const amorces = Object.fromEntries(BUILTIN_STRATEGIES.map((s) => [s.id, amorceRun({ ...s, stopAtr: s.stopAtr ?? null })]));
     expect(amorces["builtin:axis"]).toBe(1500);
     expect(amorces["builtin:axis-repli"]).toBe(1500);
+    expect(amorces["builtin:axis-persistance"]).toBe(1500);
     expect(amorces["builtin:axis-sr"]).toBe(3000);
     for (const [id, n] of Object.entries(amorces)) {
-      if (id !== "builtin:axis" && id !== "builtin:axis-repli" && id !== "builtin:axis-sr") expect(n, id).toBe(300);
+      if (!["builtin:axis", "builtin:axis-repli", "builtin:axis-persistance", "builtin:axis-sr"].includes(id)) expect(n, id).toBe(300);
     }
   });
 });

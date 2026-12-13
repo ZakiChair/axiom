@@ -76,6 +76,12 @@ describe("indicateur-seuil sur stratAxis.etat (sortie masquée, bougies clôtur�
   const vente: Condition = { ...achat, comparateur: "<=", valeur: 0 };
   const { achats, ventes } = transitionsEtat();
 
+  it("3 clôtures déclenche une seule alerte par changement d’état, à la clôture de confirmation", () => {
+    const params = { ...PARAMS, troisClotures: true };
+    expect(declenchements({ ...achat, params }, 49)).toEqual([72, 109, 282]);
+    expect(declenchements({ ...vente, params }, 49)).toEqual([89, 140]);
+  });
+
   it("les signaux de la fixture dorée sont bien 60/107/280 (achats) et 88/139 (ventes)", () => {
     // Garde-fou des tests ci-dessous : si la fixture ou le calcul bougent, c'est ici.
     expect(achats).toEqual([60, 107, 280]);

@@ -60,6 +60,10 @@ describe("decrireAlerte — AXIS et AXIS S/R, au caractère près", () => {
       const p = { repliConfirme: true };
       expect(libelle(seuil("stratAxis", "etat", ">=", 1, p), unite)).toBe("AXIS sur repli non validé · signal d'achat");
       expect(libelle(seuil("stratAxis", "etat", "<", 1, p), unite)).toBe("AXIS sur repli non validé · signal de vente");
+      const trois = { troisClotures: true };
+      expect(libelle(seuil("stratAxis", "etat", ">=", 1, trois), unite)).toBe("AXIS 3 clôtures non validé · signal d'achat");
+      expect(libelle(seuil("stratAxis", "etat", "<", 1, trois), unite)).toBe("AXIS 3 clôtures non validé · signal de vente");
+      expect(libelle(seuil("stratAxis", "etat", "<", 1, { ...trois, ...p }), unite)).toBe("AXIS sur repli non validé · signal de vente");
     }
   });
 

@@ -8,7 +8,7 @@ import { luEnEntier } from "./helpers/axis-alertes-telephone";
  * 3 000 bougies de la fixture servies par une route qui respecte `endTime` et `limit`, date
  * figée par `figerDate` une demi-heure après la dernière clôture, AXIS persisté sur le graphe.
  *
- * Fonctions → BT → « AXIS confluence (4h) » → 3 mois → Lancer : les trades du run sont ceux
+ * Fonctions → BT → AXIS classique ou 3 clôtures → 3 mois → Lancer. Les trades du run sont ceux
  * d'un suiveur de l'état d'AXIS lu sur le VRAI graphe (décision à la clôture, fill à
  * l'ouverture suivante), soit 4 sur cette fixture ; la note du run dit les bougies mesurées et
  * l'amorce, et se lit en entier à 390 puis 320 px, thème par défaut puis Bloomberg.
@@ -84,14 +84,16 @@ async function etatDuRun(page: Page): Promise<{ phase: string; error: string | n
   });
 }
 
-test("AXIS confluence sur 3 mois : les 4 cycles du graphe, la note de l'amorce lue en entier à 390 et 320 px", async ({ page }, testInfo) => {
+for (const troisClotures of [false, true]) test(
+  `AXIS ${troisClotures ? "3 clôtures" : "confluence"} sur 3 mois · les 4 cycles du graphe et l’amorce à 390 et 320 px`,
+  async ({ page }, testInfo) => {
   // Erreurs de la page et des workers, rapportées si le run n'aboutit pas.
   const erreursPage: string[] = [];
   page.on("pageerror", (e) => erreursPage.push(`page : ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error") erreursPage.push(`console : ${m.text()}`); });
   page.on("worker", (w) => w.on("close", () => erreursPage.push(`worker fermé : ${w.url()}`)));
   await bouchonnerReseau(page);
-  await preparerAxisSr(page, [{ defId: "stratAxis", params: {} }]);
+  await preparerAxisSr(page, [{ defId: "stratAxis", params: troisClotures ? { troisClotures } : {} }]);
   await page.goto("/");
   await expect(page.locator("[data-chart-status]")).toHaveCount(0, { timeout: 30_000 });
 
@@ -100,6 +102,9 @@ test("AXIS confluence sur 3 mois : les 4 cycles du graphe, la note de l'amorce l
   const graphe = (await lireGraphe(page))!;
   const attendus = tradesDuGraphe(graphe, HORLOGE_AXIS_SR - 90 * JOUR);
   expect(attendus).toHaveLength(4);
+  // Les deux modes ont quatre cycles, mais des dates différentes. Même si les deux
+  // surfaces ignoraient ensemble le mode, la première entrée trahirait la régression.
+  expect(attendus[0]![0]).toBe(graphe.temps.at(-540 + (troisClotures ? 18 : 16)));
 
   // Garde du harnais (CI du 12 novembre 2026) : WebKit annonce « fetch » les imports d'un
   // worker de module, et le réseau bouchonné leur répondait 503 (« Worker du backtest en
@@ -115,7 +120,8 @@ test("AXIS confluence sur 3 mois : les 4 cycles du graphe, la note de l'amorce l
   await page.getByRole("navigation", { name: "Navigation du terminal" }).getByRole("button", { name: "Fonctions", exact: true }).tap();
   await page.getByRole("menuitem", { name: /^BT\b/ }).tap();
   const bt = page.getByRole("complementary", { name: "Backtest" });
-  await bt.getByRole("button", { name: "AXIS confluence (4h)" }).tap();
+  const preset = troisClotures ? "AXIS 3 clôtures (4h) · expérimental" : "AXIS confluence (4h)";
+  await bt.getByRole("button", { name: preset }).tap();
   await bt.getByLabel("Plage historique").selectOption("3m");
   await bt.getByRole("button", { name: "Lancer le backtest" }).tap();
   // Le premier run charge le worker du backtest et tout son graphe de modules, servis un à un

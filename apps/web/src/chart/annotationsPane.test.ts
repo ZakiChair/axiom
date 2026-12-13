@@ -19,10 +19,12 @@ vi.mock("../lib/canvasTokens", () => ({
 
 import { dessinerAnnotationsPane } from "./annotationsPane";
 
-function fauxCtx() {
+function fauxCtx(mobile = false) {
   const ops: string[] = [];
   const ctx = {
     ops,
+    canvas: { clientWidth: 1000, closest: () => mobile ? {} : null },
+    measureText: (texte: string) => ({ width: texte.length * 6 }),
     beginPath: () => ops.push("beginPath"),
     moveTo: (x: number, y: number) => ops.push(`moveTo(${x},${y})`),
     lineTo: (x: number, y: number) => ops.push(`lineTo(${x},${y})`),
@@ -113,6 +115,14 @@ describe("dessinerAnnotationsPane", () => {
     expect(convertirY).not.toHaveBeenCalled();
     expect(ctx.ops).toContain("fillText(0/4 venues,60,32)");
     expect(ctx.textBaseline).toBe("top");
+  });
+
+  it.each([false, true])("garde le diagnostic dans le panneau et sous les commandes (mobile=%s)", (mobile) => {
+    const ctx = fauxCtx(mobile);
+    dessinerAnnotationsPane(ctx, { labels: [
+      { idx: 99, valeur: 0, texte: "Clôture · 20", couleur: "--text-dim", cible: "pane", ancrageY: "haut-pane" },
+    ] }, "pane", AXES, FENETRE);
+    expect(ctx.ops).toContain(`fillText(Clôture · 20,960,${mobile ? 56 : 32})`);
   });
 
   it("marqueur creux : contour plein (pointillé hérité remis à zéro), demi-base 4, jamais rempli", () => {

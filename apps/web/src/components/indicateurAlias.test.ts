@@ -33,6 +33,12 @@ describe("correspondAlias", () => {
     expect(correspondAlias("rvolSeasonal", normaliser("volume horaire"))).toBe(true);
     expect(correspondAlias("downsideVariance", normaliser("semivariance"))).toBe(true);
   });
+  it("retrouve les analyses du repli en français et par leur nom anglais", () => {
+    expect(correspondAlias("timeUnderWater", normaliser("Time Under Water"))).toBe(true);
+    expect(correspondAlias("timeUnderWater", normaliser("durée du repli"))).toBe(true);
+    expect(correspondAlias("martinRatio", normaliser("Ulcer Performance Index"))).toBe(true);
+    expect(correspondAlias("martinRatio", normaliser("rendement ajusté"))).toBe(true);
+  });
   it("trouve les moyennes mobiles par leur nom français", () => {
     const q = normaliser("moyenne mobile");
     expect(correspondAlias("ema", q)).toBe(true);

@@ -8,11 +8,19 @@ const CLE = "axiom:backtest:history:v1";
 async function ouvrirBT(page: Page) {
   await expect(page.getByRole("button", { name: /^Indicateurs/ })).toBeVisible();
   const fenetre = page.getByRole("complementary", { name: "Backtest" });
-  if (!(await fenetre.isVisible())) {
+  // À la recharge, la fenêtre peut être restaurée avant le montage du panneau.
+  // La commande BT la refermerait pendant ce chargement.
+  const ouverte = await page.evaluate(async () => {
+    const { windowManagerStore } = await import("/src/store/windowManager.ts");
+    const bt = windowManagerStore.getState().windows.backtest;
+    return bt?.open && !bt.minimized;
+  });
+  if (!ouverte) {
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByPlaceholder(/^Commande/).fill("BT");
     await page.keyboard.press("Enter");
   }
+  await expect(fenetre).toBeVisible();
   return fenetre;
 }
 
@@ -55,6 +63,14 @@ test("snapshot du run, versions complètes et comparaison après rechargement", 
   await expect(bt.getByText("Terminé", { exact: true })).toBeVisible();
   await expect(bt).toContainText("BTCUSDT · 1h · 6 mois");
   await expect(bt).toContainText("La configuration a changé depuis ce run");
+  const analyse = bt.getByRole("region", { name: "Analyse des sorties" });
+  await expect(analyse.getByRole("img", { name: "Excursions des trades" })).toBeVisible();
+  const precedent = analyse.getByRole("button", { name: "Trade précédent" });
+  await expect(precedent).toBeDisabled();
+  await analyse.getByRole("button", { name: "Trade suivant" }).click();
+  await expect(analyse).toContainText("Trade n° 2");
+  await precedent.click();
+  await expect(analyse).toContainText("Trade n° 1");
   const archive1 = await page.evaluate((cle) => JSON.parse(localStorage.getItem(cle)!), CLE);
   expect(archive1.runs).toHaveLength(1);
   expect(archive1.runs[0].config.symbol).toBe("BTCUSDT");
@@ -123,6 +139,7 @@ test("bornes intrabar, fin réelle sans funding et comparaison des archives apr�
   await expect(bt.getByText("≤ -5.00%", { exact: true })).toHaveCount(2);
   await expect(bt.getByText("≥ +0.00%", { exact: true })).toHaveCount(2);
   await expect(bt).toContainText("1 trade à excursions partielles");
+  await expect(bt.getByRole("region", { name: "Analyse des sorties" })).toContainText("Écart indisponible");
   const premiere = await page.evaluate((cle) => JSON.parse(localStorage.getItem(cle)!), CLE);
   expect(premiere.runs[0].stats.nbExcursionsPartielles).toBe(1);
   expect(premiere.runs[0].donnees.finDonneesMs).toBe(INSTANT);

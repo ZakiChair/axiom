@@ -7,8 +7,23 @@
  * Plus l'UI est haut, plus les retracements ont été douloureux (risque).
  */
 
-import type { IndicatorDef } from "@axiom/types";
-import { closeOf } from "../utils";
+import type { Candle, IndicatorDef } from "@axiom/types";
+
+/** Même dénominateur pour l'indice et le ratio de Martin. Le pic est propre
+ * à chaque fenêtre inclusive et évolue en une passe, sans voir le futur.
+ */
+export function ulcerFenetre(candles: Candle[], debut: number, fin: number): number | undefined {
+  let pic = -Infinity;
+  let somme = 0;
+  for (let i = debut; i <= fin; i++) {
+    const cours = candles[i]!.close;
+    if (!Number.isFinite(cours)) return undefined;
+    pic = Math.max(pic, cours);
+    const repli = pic === 0 ? 0 : 100 * ((cours - pic) / pic);
+    somme += repli * repli;
+  }
+  return pic > 0 && Number.isFinite(somme) ? Math.sqrt(somme / (fin - debut + 1)) : undefined;
+}
 
 export const ulcerIndex: IndicatorDef = {
   id: "ulcerIndex",
@@ -22,35 +37,11 @@ export const ulcerIndex: IndicatorDef = {
   outputs: [{ key: "ui", name: "UI", style: "line" }],
   calc(candles, params) {
     const length = Math.max(2, Math.floor(Number(params.length) || 14));
-    const close = closeOf(candles);
     const n = candles.length;
     const out: Array<number | undefined> = new Array(n).fill(undefined);
 
     for (let i = length - 1; i < n; i++) {
-      let maxC = -Infinity;
-      let sumSq = 0;
-      let ok = true;
-      for (let k = 0; k < length; k++) {
-        const c = close[i - length + 1 + k];
-        if (c === undefined) {
-          ok = false;
-          break;
-        }
-        if (c > maxC) maxC = c;
-      }
-      if (!ok || maxC <= 0) continue;
-      for (let k = 0; k < length; k++) {
-        const c = close[i - length + 1 + k]!;
-        // max courant jusqu'à k dans la fenêtre (drawdown depuis pic local)
-        let peak = -Infinity;
-        for (let j = 0; j <= k; j++) {
-          const cj = close[i - length + 1 + j]!;
-          if (cj > peak) peak = cj;
-        }
-        const r = peak === 0 ? 0 : (100 * (c - peak)) / peak;
-        sumSq += r * r;
-      }
-      out[i] = Math.sqrt(sumSq / length);
+      out[i] = ulcerFenetre(candles, i - length + 1, i);
     }
     return { series: { ui: out } };
   },

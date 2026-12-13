@@ -317,8 +317,8 @@ describe("raisonUnusableIndicateur", () => {
     daemonSupporteMock.mockReturnValue(false);
   });
 
-  it("accepte les 221 définitions sans lever", () => {
-    expect(INDICATORS).toHaveLength(221);
+  it("accepte les 223 définitions sans lever", () => {
+    expect(INDICATORS).toHaveLength(223);
     for (const indicateur of INDICATORS) {
       expect(() => raisonUnusableIndicateur(indicateur, binanceBtc), indicateur.id).not.toThrow();
     }

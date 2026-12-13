@@ -51,6 +51,7 @@ const DECALAGE_LABEL_DROITE = 8;
 const ECART_LABELS_DROITE = 11;
 /** Sous la rangée de légende et ses contrôles flottants du pane. */
 const HAUT_LABEL_PANE = 32;
+const HAUT_LABEL_TACTILE = 56;
 
 export function dessinerAnnotationsPane(
   ctx: CanvasRenderingContext2D,
@@ -143,13 +144,24 @@ export function dessinerAnnotationsPane(
     }
     const x = axes.convertirX(l.idx);
     const hautPane = cible === "pane" && l.ancrageY === "haut-pane";
-    const y = hautPane ? HAUT_LABEL_PANE : axes.convertirY(l.valeur);
     const dessous = l.position === "dessous";
     ctx.font = "10px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = hautPane || dessous ? "top" : "bottom";
     ctx.fillStyle = couleurAnnotation(l.couleur);
-    ctx.fillText(l.texte, x, hautPane ? y : dessous ? y + DECALAGE_LABEL : y - DECALAGE_LABEL);
+    if (hautPane) {
+      // Le diagnostic de la dernière bougie dépasserait souvent du bord droit.
+      // Les pixels CSS du canevas restent dans le même repère que l'axe.
+      const largeur = ctx.canvas.clientWidth;
+      const largeurMax = Math.max(1, largeur - 8);
+      const marge = Math.min(ctx.measureText(l.texte).width, largeurMax) / 2 + 4;
+      const centre = Math.max(marge, Math.min(x, largeur - marge));
+      const y = ctx.canvas.closest('[data-mobile="true"]') ? HAUT_LABEL_TACTILE : HAUT_LABEL_PANE;
+      ctx.fillText(l.texte, centre, y, largeurMax);
+    } else {
+      const y = axes.convertirY(l.valeur);
+      ctx.fillText(l.texte, x, dessous ? y + DECALAGE_LABEL : y - DECALAGE_LABEL);
+    }
   }
 
   // Labels ancrés à droite (étiquettes de zone), après les centrés : de haut en bas, chacun

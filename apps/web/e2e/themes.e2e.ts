@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { THEMES, THEME_LABEL, type ThemeId } from "../src/store/themeCatalog";
 import { bouchonnerReseau } from "./helpers/reseau-bouchonne";
 
-const clairs: ThemeId[] = ["cute", "brume", "latte", "sable"];
+const clairs: ThemeId[] = ["cute", "brume", "latte", "sable", "papertrade"];
 const themes = (page: Page) => page.getByRole("group", { name: "Thème", exact: true });
 const bouton = (page: Page, id: ThemeId) => themes(page).getByRole("button", { name: THEME_LABEL[id], exact: true });
 const preference = (page: Page) => page.evaluate(() => localStorage.getItem("axiom:theme"));

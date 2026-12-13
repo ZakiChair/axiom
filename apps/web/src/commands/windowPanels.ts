@@ -344,7 +344,7 @@ export const windowPanelCommands: Commande[] = [
   {
     id: "panneau:expy",
     mnemonique: "EXPY",
-    libelle: "Journal de trades",
+    libelle: "Journal de trading",
     categorie: "panneau",
     motsCles: [
       "expy",
@@ -359,7 +359,7 @@ export const windowPanelCommands: Commande[] = [
       "equity",
       "backtest manuel",
     ],
-    apercu: "Ouvre / ferme le journal de trades (expectancy en R, équité, histogramme)",
+    apercu: "Ouvre / ferme le journal de trading (expectancy en R, équité, histogramme)",
     action: basculer("expy"),
   },
   {

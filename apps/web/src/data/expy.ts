@@ -42,19 +42,27 @@ export interface TradeJournal {
   tags: string[];
 }
 
+/** Un import historique reste consultable même si sa chronologie est inutilisable.
+ * Même convention que les cohortes du journal, y compris les bornes Date de JS. */
+export function datesTradeValides(t: TradeJournal): boolean {
+  return Number.isFinite(new Date(t.ouvertTs).getTime())
+    && (t.fermeTs === null || (t.ouvertTs <= t.fermeTs && Number.isFinite(new Date(t.fermeTs).getTime())));
+}
+
 /**
  * Multiple de risque (R) d'un trade. Renvoie null si le trade est ouvert (sortie ou
  * fermeTs null), si le risque initial est ≤ 0 (stop = entrée), ou si une valeur est non
  * finie — garantit qu'on ne renvoie jamais NaN/Infinity. Fonction PURE.
  */
 export function rMultiple(t: TradeJournal): number | null {
-  if (t.sortie === null || t.fermeTs === null) return null;
+  if (t.sortie === null || t.fermeTs === null || !datesTradeValides(t)) return null;
   if (!Number.isFinite(t.entree) || !Number.isFinite(t.stopInitial)) return null;
   if (!Number.isFinite(t.taille) || !Number.isFinite(t.sortie)) return null;
   const risque = Math.abs(t.entree - t.stopInitial) * t.taille;
-  if (!(risque > 0)) return null;
+  if (!(risque > 0) || !Number.isFinite(risque)) return null;
   const signe = t.direction === "short" ? -1 : 1;
-  return ((t.sortie - t.entree) * t.taille * signe) / risque;
+  const multiple = ((t.sortie - t.entree) * t.taille * signe) / risque;
+  return Number.isFinite(multiple) ? multiple : null;
 }
 
 /** R des trades FERMÉS (R non null), dans l'ordre du tableau d'entrée. Utilitaire interne. */
@@ -161,7 +169,8 @@ export function histogrammeR(trades: readonly TradeJournal[]): { label: string; 
     const lo = bornes[i];
     const hi = bornes[i + 1];
     if (lo === undefined || hi === undefined) continue;
-    buckets.push({ label: `[${fmtBorne(lo)}, ${fmtBorne(hi)})`, n: 0 });
+    const fin = hi === derniere ? "]" : ")";
+    buckets.push({ label: `[${fmtBorne(lo)}, ${fmtBorne(hi)}${fin}`, n: 0 });
   }
   buckets.push({ label: `> ${fmtBorne(derniere)}`, n: 0 });
 
@@ -182,7 +191,7 @@ export function histogrammeR(trades: readonly TradeJournal[]): { label: string; 
         if (suiv === undefined || suiv > r) break;
         i += 1;
       }
-      const idx = Math.min(i, bornes.length - 2); // rattrape r = derniere borne (5) dans [3,5)
+      const idx = Math.min(i, bornes.length - 2); // rattrape r = derniere borne (5) dans [3,5]
       const cible = buckets[idx + 1]; // +1 : décalage du bucket extrême « < … » en tête
       if (cible !== undefined) cible.n += 1;
     }

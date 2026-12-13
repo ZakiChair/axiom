@@ -387,3 +387,34 @@
 /* Le glyphe pleine chasse du bouton d’enregistrement manque dans Inter. */
 .indicateurs-actifs > div:last-child > div:last-child input[placeholder] + button { font-size: 0; }
 .indicateurs-actifs > div:last-child > div:last-child input[placeholder] + button::before { content: "+"; font-size: 19px; }
+
+.fonctions-rapides {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.fonctions-rapides > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 560;
+}
+.fonctions-rapides svg { color: var(--accent); }
+.fonctions-rapides kbd { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+.fonctions-rapides button:is(:hover,:focus-visible) { border-color: var(--accent); background: var(--selection); }
+.axiom-mobile .fonctions-rapides { padding: 8px; gap: 6px; }
+.axiom-mobile .fonctions-rapides > button { flex-direction: column; gap: 4px; font-size: 12px; padding: 6px 2px; }
+@media (max-height: 420px) {
+  .axiom-mobile .fonctions-rapides > button { flex-direction: row; }
+}

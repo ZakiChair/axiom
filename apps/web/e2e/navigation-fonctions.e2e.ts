@@ -133,3 +133,24 @@ test.describe("petit écran tactile", () => {
     await expect(page.locator('[data-window-id="notes"]')).toBeVisible();
   });
 });
+
+test("les accès rapides ouvrent les trois outils de suivi sans doubler les résultats de recherche", async ({ page }) => {
+  const ouvrir = page.getByRole("button", { name: "Fonctions", exact: true });
+  const acces = page.getByRole("group", { name: "Accès rapides" });
+  await ouvrir.click();
+  await expect(acces.getByRole("button")).toHaveCount(3);
+  const recherche = page.getByRole("searchbox", { name: "Rechercher une fonction" });
+  await recherche.fill("ALRT");
+  await expect(acces).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: /^ALRT\b/ })).toHaveCount(1);
+  await recherche.clear();
+  await acces.getByRole("button", { name: "Alertes", exact: true }).click();
+  await expect(page.locator('[data-panel="Alertes"]').getByPlaceholder("Niveau")).toBeVisible();
+  for (const [nom, id] of [["Screener", "screener"], ["Journal", "expy"]] as const) {
+    await ouvrir.click();
+    await acces.getByRole("button", { name: nom, exact: true }).click();
+    const fenetre = page.locator(`[data-window-id="${id}"]`);
+    await expect(fenetre).toBeVisible();
+    await fenetre.getByTitle("Réduire", { exact: true }).click();
+  }
+});

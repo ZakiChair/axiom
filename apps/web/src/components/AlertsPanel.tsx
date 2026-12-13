@@ -26,11 +26,10 @@
  *
  * CVD spot/perp-div : moteur + runtime (pont orderflow) + création UI.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import {
   decrireAlerte,
-  alerteActiveAuTemps,
   conditionSupporteTimeframe,
   estFrontOnly,
   LIBELLES_METRIQUE_ONCHAIN,
@@ -43,7 +42,7 @@ import {
   type SensCroisement,
 } from "@axiom/alerts";
 import { getIndicator, supportsIndicatorTimeframe, TIMEFRAME_REQUIS } from "@axiom/indicators";
-import { marketStore } from "../store/market";
+import { marketStore, normalizeMarketSymbol } from "../store/market";
 import { alertsStore } from "../store/alerts";
 import { indicatorsStore } from "../store/indicators";
 import { decisionDossiersStore } from "../store/decisionDossiers";
@@ -80,6 +79,9 @@ import {
 import { refusAlertePerp, titreOptionsPerp } from "./optionsPerp.util";
 import { SidebarSection } from "./SidebarSection";
 import { Badge, Unusable, Vide } from "./ui";
+import { AlertPrices, SuiviAlertes } from "./AlertPrices";
+import { etatGestion, FILTRES_ALERTES, lireNiveau, type FiltreAlertes } from "./alertsPanel.visuel";
+import "./alertsPanel.css";
 
 /** Types d'alerte proposés à la création. */
 type TypeAlerte =
@@ -182,7 +184,12 @@ export function AlertsPanel() {
   const [symbol, setSymbol] = useState("");
   const [type, setType] = useState<TypeAlerte>("prix-croise");
   const [dureeAlerteMs, setDureeAlerteMs] = useState(0);
-  const [niveau, setNiveau] = useState("");
+  const [saisie, setNiveau] = useState("");
+  const [originePrix, setOriginePrix] = useState<string | null>(null);
+  const [filtre, filtrer] = useState<FiltreAlertes>("Toutes");
+  const creation = useRef<HTMLDivElement>(null);
+  const champNiveau = useRef<HTMLInputElement>(null);
+  const champType = useRef<HTMLSelectElement>(null);
   const [sens, setSens] = useState<SensCroisement>("hausse");
   const [seuilPct, setSeuilPct] = useState("");
   const [fenetreMs, setFenetreMs] = useState(FENETRES[0]?.ms ?? 60_000);
@@ -228,12 +235,22 @@ export function AlertsPanel() {
   const [confirmSuppr, setConfirmSuppr] = useState<string | null>(null);
   const [composer, setComposer] = useState(false);
   const [composition, setComposition] = useState<ConditionSimple[]>([]);
-  const [symboleCompose, setSymboleCompose] = useState<string | null>(null);
+  const [marcheCompose, setMarcheCompose] = useState<{ symbol: string; source: typeof exchangeCourant } | null>(null);
 
-  const symboleEffectif = (symbol.trim() || symbolCourant).toUpperCase();
-  // Cible des contrôles perp : le symbole de la composition en cours, sinon le symbole effectif —
-  // une composition vidée par « × » ne garde pas son ancien symbole.
-  const symboleCible = (composition.length > 0 ? symboleCompose : null) ?? symboleEffectif;
+  const symboleEffectif = normalizeMarketSymbol(symbol) || symbolCourant;
+  // Le premier ajout fige la place ET le symbole. Une cible saisie librement reste permise.
+  const symboleCible = marcheCompose?.symbol ?? symboleEffectif;
+  const horsMarche = marcheCompose !== null && (marcheCompose.source !== exchangeCourant
+    || (!symbol.trim() && symboleCible !== symbolCourant));
+  // Un niveau, saisi ou prérempli, ne doit jamais suivre un changement de marché.
+  const marcheCible = exchangeCourant + ":" + symboleEffectif;
+  const niveau = originePrix === marcheCible ? saisie : "";
+
+  function marcheValide() {
+    // Contrôle au geste aussi : le store peut avoir changé avant le rendu des nouveaux champs.
+    const marche = marketStore.getState();
+    return !horsMarche && marche.exchange === exchangeCourant && (symbol.trim() !== "" || marche.symbol === symboleCible);
+  }
   // Funding, CVD S/P et Cascade liq exigent un marché perp pour la cible (source du graphe et
   // symbole saisi ou composé) : options désactivées sur STABLE.D, SPY… (création seulement :
   // les défs déjà persistées restent, inertes au runtime). Titre propre à un graphe Twelve Data.
@@ -300,10 +317,12 @@ export function AlertsPanel() {
       setErreurForm(refusPerp);
       return;
     }
+    const independante = !composer && (type === "regime-seuil" || type === "onchain-seuil" || type === "whale-flux");
+    if (!independante && !marcheValide()) return;
     let condition: Condition;
     if (type === "prix-croise") {
-      const n = Number(niveau);
-      if (!Number.isFinite(n)) {
+      const n = lireNiveau(niveau);
+      if (n === null) {
         setErreurForm("Niveau requis.");
         return;
       }
@@ -398,8 +417,9 @@ export function AlertsPanel() {
         setErreurForm("4 sous-conditions maximum.");
         return;
       }
-      if (composition.length === 0) setSymboleCompose(symboleEffectif);
+      if (composition.length === 0) setMarcheCompose({ symbol: symboleEffectif, source: exchangeCourant });
       setComposition((cs) => [...cs, condition as ConditionSimple]);
+      if (type === "prix-croise") setNiveau("");
       return;
     }
     // regime-seuil est GLOBAL : porté par un symbole neutre (BTCUSDT/binance).
@@ -409,7 +429,7 @@ export function AlertsPanel() {
         ? PORTEUR_GLOBAL
         : type === "whale-flux"
           ? { symbol: actifWhale, source: "binance" as const }
-          : { symbol: symboleEffectif, source: marketStore.getState().exchange };
+          : { symbol: symboleEffectif, source: exchangeCourant };
     // Conditions de BOUGIE : la def porte le TF courant du chart (le runtime ne
     // l'évalue plus que sur ce TF-là). Les autres types n'ont pas de TF.
     const tfDef =
@@ -425,12 +445,17 @@ export function AlertsPanel() {
     });
     if (!creee) { setErreurForm("Échéance invalide."); return; }
     // Réinitialise les valeurs numériques (on garde type/sens/fenêtre pour un enchaînement rapide).
+    filtrer("Toutes");
+    setOriginePrix(null);
     setSymbol("");
     setNiveau("");
     setSeuilPct("");
     setValeurInd("");
   };
 
+  const totaux = { Toutes: defs.length, Activées: 0, "En pause": 0, Expirées: 0 };
+  for (const d of defs) totaux[etatGestion(d, maintenant)]++;
+  const visibles = filtre === "Toutes" ? defs : defs.filter(d => etatGestion(d, maintenant) === filtre);
   const badge = `${defs.length} alerte${defs.length > 1 ? "s" : ""}`;
 
   return (
@@ -452,18 +477,85 @@ export function AlertsPanel() {
       }
     >
       {IS_VERCEL && (
-        <div className="px-3 py-2">
-          <Unusable raison="L’évaluation et les notifications onglet fermé nécessitent axiomd ; les alertes front restent actives tant que l’application est ouverte." />
+        <div className="mx-3 mb-1 rounded-lg border border-border bg-bg px-2.5 py-2 text-[11px] leading-relaxed text-text-dim">
+          <Badge ton="neutre">PARTIAL</Badge>{" "}
+          <span className="font-medium text-text">Garde cet onglet ouvert pour recevoir tes alertes.</span>{" "}
+          Le suivi après sa fermeture nécessite le service local axiomd.
         </div>
       )}
-      {/* Liste des alertes */}
-      <div className="max-h-64 overflow-y-auto">
-        {defs.length === 0 && (
-          <div className="px-3 py-2">
-            <Vide>Aucune alerte. Créez-en une ci-dessous.</Vide>
+    <SuiviAlertes marche={graphe}>
+      {/* Journal repliable */}
+      <div className="alertes-journal">
+        <div className="alertes-entete">
+          {defs.length === 0 ? <span>Aucune alerte</span> : (
+            <button type="button" onClick={() => {
+              creation.current?.scrollIntoView({ block: "start" });
+              (champNiveau.current ?? champType.current)?.focus({ preventScroll: true });
+            }}>+ Nouvelle alerte</button>
+          )}
+          <button
+            aria-expanded={journalOuvert}
+            type="button"
+            onClick={() => setJournalOuvert((o) => !o)}
+            className="alertes-historique"
+          >
+            <span aria-hidden className="w-2 text-[9px] leading-none">
+              {journalOuvert ? "▾" : "▸"}
+            </span>
+            Journal ({journal.length})
+          </button>
+        </div>
+        {journalOuvert && (
+          <div className="max-h-40 overflow-y-auto px-3 pb-2">
+            {journal.length === 0 ? (
+              <Vide>Aucun déclenchement.</Vide>
+            ) : (
+              journal.map((d, i) => {
+                // La def peut avoir été supprimée depuis, ou ne désigner aucun marché (baleines) :
+                // sans cible, pas de navigation.
+                const preuve = d.preuve?.origine;
+                const cible = preuve?.symbol && preuve.source
+                  ? { symbol: preuve.symbol, source: preuve.source, ...(preuve.timeframe ? { timeframe: preuve.timeframe } : {}) }
+                  : cibleAlerte(defs, d.alertId);
+                // Marque : la bougie évaluée quand le déclenchement vient d'une clôture, sinon son instant.
+                const tempsMarque = d.preuve?.contexte.derniereBougie?.time ?? d.ts;
+                const contenu = (
+                  <>
+                    <span className="min-w-0 break-words text-text-dim">{d.message}{d.instantane ? ` · ${d.valeur.toLocaleString("fr-FR")} ${d.instantane.unite} · obs. ${new Date(d.instantane.observeLe).toISOString().slice(0, 10)} · ${d.instantane.source}` : ""}</span>
+                    <span className="shrink-0 tabular-nums text-text-dim">{formatHeure(d.ts)}</span>
+                  </>
+                );
+                const classes = "flex w-full items-baseline justify-between gap-2 py-0.5 text-left text-[11px]";
+                return <div key={`${d.alertId}-${d.ts}-${i}`} data-journal-alerte className="flex items-center gap-1">
+                  {cible === null ? <div className={`${classes} min-w-0 flex-1`}>{contenu}</div> : <button
+                    type="button"
+                    onClick={() => void voirAlerte(cible, tempsMarque)}
+                    title="Marquer sur la vue principale"
+                    className={`${classes} min-w-0 flex-1 transition hover:bg-bg`}
+                  >{contenu}</button>}
+                  <button type="button" title="Créer un dossier de décision dans EXPY" className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-dim hover:text-text" onClick={() => {
+                    decisionDossiersStore.getState().creerDepuisJournal(d);
+                    windowManagerStore.getState().openWindow("expy");
+                  }}>Dossier</button>
+                </div>;
+              })
+            )}
           </div>
         )}
-        {defs.map((d) => {
+      </div>
+      {defs.length > 0 && (
+        <div className="alertes-filtres" role="group" aria-label="Filtrer les alertes">
+          {FILTRES_ALERTES.map(nom => (
+            <button type="button" key={nom} aria-pressed={filtre === nom}
+              onClick={() => { filtrer(nom); setConfirmSuppr(null); }}>
+              <span>{nom}</span><strong>{totaux[nom]}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="alertes-liste" key={filtre}>
+        {defs.length > 0 && !visibles.length && <Vide>Aucune alerte dans cette catégorie.</Vide>}
+        {visibles.map((d) => {
           const arm = etatArmement(d);
           const expiree = d.expireTs !== undefined && maintenant >= d.expireTs;
           const derniere = d.declenchements[d.declenchements.length - 1];
@@ -491,28 +583,23 @@ export function AlertsPanel() {
             <div
               key={d.id}
               data-alerte={d.id}
-              className="group flex items-center gap-2 border-l-2 border-transparent px-3 py-1.5 text-[11px] hover:bg-surface"
+              className="alerte-ligne"
+              data-gestion={etatGestion(d, maintenant)}
             >
-              <button
-                type="button"
-                onClick={() => alertsStore.getState().basculerActif(d.id)}
-                title={d.actif ? "Désactiver" : "Activer"}
-                className={`shrink-0 text-[9px] leading-none ${alerteActiveAuTemps(d, maintenant) ? "text-up" : "text-text-dim"}`}
-              >
-                ●
-              </button>
               <button
                 type="button"
                 // Alerte baleines : son symbole est l'actif surveillé, pas un marché — aucune vue à ouvrir.
                 disabled={sansMarche(d.condition)}
                 onClick={() => void voirAlerte(d)}
                 title={sansMarche(d.condition) ? "Actif surveillé : aucun marché à afficher" : "Voir sur la vue principale"}
-                className="min-w-0 flex-1 text-left"
+                className="alerte-detail"
               >
                 {/* Spans (et non divs) : contenu autorisé dans un <button>. */}
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate font-medium text-text">{d.symbol}</span>
-                  <span className="flex shrink-0 items-center gap-1">
+                <span className="alerte-titre">
+                  <span><strong>{d.symbol}</strong>{!sansMarche(d.condition) && (
+                    <span className="ml-1.5 text-[11px] capitalize text-text-dim">{d.source}</span>
+                  )}</span>
+                  <span className="alerte-etat">
                     {whaleUnusable && <Badge ton="down">UNUSABLE</Badge>}
                     {timeframeUnusable && <Badge ton="down" title="RVOL saisonnier : recréer cette alerte sur le graphique 1h.">1h requis</Badge>}
                     {unite !== null && <Badge ton="down" title={motifUniteHorsGraphe(unite, "alerte")}>non évaluée</Badge>}
@@ -527,85 +614,77 @@ export function AlertsPanel() {
                   </span>
                 </span>
                 {/* Le libellé revient à la ligne : jamais coupé, « non mesuré » compris. */}
-                <span className="flex items-baseline justify-between gap-2">
-                  <span data-libelle-alerte className="min-w-0 break-words text-[11px] text-text-dim">
-                    {decrireAlerte(d)}{d.timeframe !== undefined ? ` · ${d.timeframe}` : ""}
-                  </span>
-                  <span className="shrink-0 text-[10px] tabular-nums text-text-dim">
-                    {formatHeure(derniere ?? 0)}
-                  </span>
+                <span data-libelle-alerte className="min-w-0 break-words text-text-dim">
+                  {decrireAlerte(d)}{d.timeframe !== undefined ? ` · ${d.timeframe}` : ""}
                 </span>
+                {d.condition.type === "prix-croise" && d.symbol === symbolCourant && d.source === exchangeCourant && (
+                  <span className="alerte-ecart" data-ecart-prix={d.condition.niveau} hidden />
+                )}
+                {derniere !== undefined && <span className="block text-text-dim">Dernier signal à {formatHeure(derniere)}</span>}
                 {etatLong && <span data-etat-alerte className={`block break-words text-[10px] ${etatClasse}`}>{etatTexte}</span>}
                 {courte !== null && <span data-amorce-alerte className="block break-words text-[10px] text-warn">{courte}</span>}
                 {muette !== null && <span className="block break-words text-[10px] text-warn">{muette}</span>}
                 {ecartGraphe && <span data-ecart-graphe className="block break-words text-[10px] text-text-dim">{EXPLICATION_ECART_GRAPHE}</span>}
                 {d.expireTs !== undefined && (
-                  <span className="block text-[10px] tabular-nums text-text-dim">
+                  <span className="block tabular-nums text-text-dim">
                     Échéance {new Date(d.expireTs).toLocaleString("fr-CH", { dateStyle: "short", timeStyle: "short" })}
                   </span>
                 )}
               </button>
-              {d.expireTs !== undefined && (
-                <button type="button" onClick={() => alertsStore.getState().prolonger(d.id, Math.max(Date.now(), d.expireTs!) + 24 * 3_600_000)}
-                  aria-label={`Prolonger l'alerte ${d.symbol} de 24 h`} title="Prolonger de 24 h"
-                  className="shrink-0 text-[10px] text-text-dim hover:text-text">+24 h</button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  // 1er clic : arme la confirmation ; 2e clic : supprime (pattern SettingsPanel.restaurer).
-                  if (confirmSuppr !== d.id) {
-                    setConfirmSuppr(d.id);
-                    return;
+              <div className="alerte-actions">
+                <button type="button" onClick={() => alertsStore.getState().basculerActif(d.id)}
+                  title={d.actif ? "Désactiver" : "Activer"}>
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                    <path d={d.actif ? "M3 2h3v12H3zM10 2h3v12h-3z" : "M3 2v12l10-6z"} />
+                  </svg>
+                  {d.actif ? "Pause" : "Reprendre"}
+                </button>
+                {d.expireTs !== undefined && (
+                  <button type="button" onClick={() => alertsStore.getState().prolonger(d.id, Math.max(Date.now(), d.expireTs!) + 24 * 3_600_000)}
+                    aria-label={`Prolonger l'alerte ${d.symbol} de 24 h`} title="Prolonger de 24 h"
+                    className="shrink-0 text-[10px] text-text-dim hover:text-text">+24 h</button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    // 1er clic : arme la confirmation ; 2e clic : supprime (pattern SettingsPanel.restaurer).
+                    if (confirmSuppr !== d.id) {
+                      setConfirmSuppr(d.id);
+                      return;
+                    }
+                    setConfirmSuppr(null);
+                    alertsStore.getState().supprimer(d.id);
+                  }}
+                  onBlur={() => setConfirmSuppr((c) => (c === d.id ? null : c))}
+                  aria-label={
+                    confirmSuppr === d.id
+                      ? `Confirmer la suppression de l'alerte ${d.symbol}`
+                      : `Supprimer l'alerte ${d.symbol}`
                   }
-                  setConfirmSuppr(null);
-                  alertsStore.getState().supprimer(d.id);
-                }}
-                onBlur={() => setConfirmSuppr((c) => (c === d.id ? null : c))}
-                aria-label={
-                  confirmSuppr === d.id
-                    ? `Confirmer la suppression de l'alerte ${d.symbol}`
-                    : `Supprimer l'alerte ${d.symbol}`
-                }
-                className={`axiom-action-tactile shrink-0 transition ${
-                  confirmSuppr === d.id
-                    ? "text-[10px] font-semibold uppercase text-down opacity-100"
-                    : "text-text-dim opacity-0 hover:text-text group-hover:opacity-100 focus-visible:opacity-100"
-                }`}
-              >
-                {confirmSuppr === d.id ? "confirmer ?" : "×"}
-              </button>
+                  className="alerte-supprimer"
+                  title="Supprimer"
+                >
+                  {confirmSuppr === d.id ? "Confirmer ?" : (
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"
+                      stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 5h14M8 5V2h4v3M5 5l1 12h8l1-12m-7 3v6m4-6v6" />
+                    </svg>
+                  )}
+                </button>
+              </div>
             </div>
           );
         })}
       </div>
 
       {/* Formulaire de création */}
-      <div className="space-y-1.5 border-t border-border p-2">
-        <label className="flex items-center gap-2 text-[10px] text-text-dim">
-          Durée
-          <select value={dureeAlerteMs} onChange={(e) => setDureeAlerteMs(Number(e.target.value))}
-            aria-label="Durée de l'alerte" className="rounded border border-border bg-bg px-1 py-0.5 text-xs text-text">
-            <option value={0}>Sans échéance</option>
-            <option value={3_600_000}>1 h</option>
-            <option value={24 * 3_600_000}>24 h</option>
-            <option value={7 * 24 * 3_600_000}>7 jours</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-1.5 px-0.5 text-[10px] text-text-dim">
-          <input
-            type="checkbox"
-            checked={composer}
-            onChange={(e) => {
-              setComposer(e.target.checked);
-              if (!e.target.checked) {
-                setComposition([]);
-                setSymboleCompose(null);
-              }
-            }}
-          />
-          Composer (ET)
-        </label>
+      <div className="alerte-creation" ref={creation}>
+        <h3>Nouvelle alerte</h3>
+        {marcheCompose && (
+          <p className="break-words text-xs text-text-dim">
+            Composition · <strong className="text-text">{marcheCompose.symbol} · {marcheCompose.source}</strong>
+          </p>
+        )}
         {composer && composition.length > 0 && (
           <ul className="space-y-0.5 px-0.5">
             {composition.map((c, i) => (
@@ -613,7 +692,11 @@ export function AlertsPanel() {
                 <span className="min-w-0 break-words">⋀ {decrireAlerte({ condition: c, timeframe: tfCourant })}</span>
                 <button
                   type="button"
-                  onClick={() => setComposition((cs) => cs.filter((_, j) => j !== i))}
+                  onClick={() => {
+                    setComposition((cs) => cs.filter((_, j) => j !== i));
+                    if (composition.length === 1) setMarcheCompose(null);
+                    setErreurForm(null);
+                  }}
                   className="shrink-0 text-text-dim hover:text-text"
                 >
                   ×
@@ -624,14 +707,17 @@ export function AlertsPanel() {
         )}
         <div className="flex gap-1.5">
           <input
-            value={symbol}
-            onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-            placeholder={symbolCourant}
+            value={marcheCompose?.symbol ?? symbol}
+            onChange={(e) => setSymbol(normalizeMarketSymbol(e.target.value))}
+            aria-label="Symbole de l’alerte"
+            placeholder={marcheCompose?.symbol ?? symbolCourant}
             spellCheck={false}
             disabled={composer && composition.length > 0}
             className="min-w-0 flex-1 rounded border border-border bg-bg px-2 py-1 text-xs text-text outline-none placeholder:text-text-dim focus:border-text-dim disabled:opacity-60"
           />
           <select
+            ref={champType}
+            aria-label="Type d’alerte"
             value={type}
             onChange={(e) => setType(e.target.value as TypeAlerte)}
             className="max-w-[42%] rounded border border-border bg-bg px-1 py-1 text-xs text-text outline-none focus:border-text-dim"
@@ -649,17 +735,28 @@ export function AlertsPanel() {
           </select>
         </div>
 
+        {type === "prix-croise" && !horsMarche && symboleCible === symbolCourant && (
+          <AlertPrices marche={graphe} choisir={(n, hausse) => {
+            setNiveau(String(n));
+            setOriginePrix(marcheCible);
+            setSens(hausse ? "hausse" : "baisse");
+            setErreurForm(null);
+          }} />
+        )}
         {type === "prix-croise" && (
           <div className="flex gap-1.5">
             <input
               value={niveau}
-              onChange={(e) => setNiveau(e.target.value)}
+              ref={champNiveau}
+              aria-label="Niveau"
+              onChange={(e) => { setOriginePrix(marcheCible); setNiveau(e.target.value); setErreurForm(null); }}
               onKeyDown={(e) => e.key === "Enter" && soumettre()}
               inputMode="decimal"
               placeholder="Niveau"
               className="min-w-0 flex-1 rounded border border-border bg-bg px-2 py-1 text-xs tabular-nums text-text outline-none placeholder:text-text-dim focus:border-text-dim"
             />
             <select
+              aria-label="Sens du franchissement"
               value={sens}
               onChange={(e) => setSens(e.target.value as SensCroisement)}
               className="rounded border border-border bg-bg px-1 py-1 text-xs text-text outline-none focus:border-text-dim"
@@ -1006,10 +1103,44 @@ export function AlertsPanel() {
           </div>
         )}
 
+        <div className="alerte-options">
+          <label className="flex items-center gap-2 text-[10px] text-text-dim">
+            Durée
+            <select value={dureeAlerteMs} onChange={(e) => setDureeAlerteMs(Number(e.target.value))}
+              aria-label="Durée de l'alerte" className="rounded border border-border bg-bg px-1 py-0.5 text-xs text-text">
+              <option value={0}>Sans échéance</option>
+              <option value={3_600_000}>1 h</option>
+              <option value={24 * 3_600_000}>24 h</option>
+              <option value={7 * 24 * 3_600_000}>7 jours</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 px-0.5 text-[10px] text-text-dim">
+            <input
+              type="checkbox"
+              checked={composer}
+              onChange={(e) => {
+                setComposer(e.target.checked);
+                if (!e.target.checked) {
+                  setComposition([]);
+                  setMarcheCompose(null);
+                  setErreurForm(null);
+                }
+              }}
+            />
+            Composer (ET)
+          </label>
+        </div>
+        {horsMarche && (
+          <p role="alert" className="break-words text-xs text-warn">
+            Revenez sur {symbol.trim() ? marcheCompose.source : `${symboleCible} · ${marcheCompose.source}`} pour continuer,
+            ou décochez « Composer » pour repartir de zéro.
+          </p>
+        )}
         <button
           type="button"
+          data-ajouter-alerte
           onClick={soumettre}
-          disabled={IS_VERCEL && type === "whale-flux"}
+          disabled={horsMarche || (IS_VERCEL && type === "whale-flux")}
           className="w-full rounded border border-border bg-bg px-2 py-1 text-xs text-text-dim transition hover:border-text-dim hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
         >
           {composer
@@ -1040,18 +1171,19 @@ export function AlertsPanel() {
                 setErreurForm(refusCompose);
                 return;
               }
+              if (!marcheCompose || !marcheValide()) return;
               const aUneBougie = composition.some((c) =>
                 c.type === "variation-pct" || c.type === "indicateur-seuil" || c.type === "indicateur-croisement",
               );
               alertsStore.getState().ajouter({
-                symbol: symboleCible,
-                source: marketStore.getState().exchange,
+                ...marcheCompose,
                 condition: { type: "composite", conditions: [...composition] },
                 ...(aUneBougie ? { timeframe: marketStore.getState().timeframe } : {}),
                 ...(dureeAlerteMs > 0 ? { expireTs: Date.now() + dureeAlerteMs } : {}),
               });
+              filtrer("Toutes");
               setComposition([]);
-              setSymboleCompose(null);
+              setMarcheCompose(null);
               setErreurForm(null);
             }}
             disabled={composition.length < 2}
@@ -1060,59 +1192,10 @@ export function AlertsPanel() {
             Créer l'alerte composée ({composition.length}/4)
           </button>
         )}
-        {erreurForm !== null && <p className="text-[10px] text-down">{erreurForm}</p>}
+        {erreurForm !== null && <p role="alert" className="text-[10px] text-down">{erreurForm}</p>}
       </div>
 
-      {/* Journal repliable */}
-      <div className="border-t border-border">
-        <button
-          type="button"
-          onClick={() => setJournalOuvert((o) => !o)}
-          className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-[11px] text-text-dim transition hover:text-text"
-        >
-          <span aria-hidden className="w-2 text-[9px] leading-none">
-            {journalOuvert ? "▾" : "▸"}
-          </span>
-          Journal ({journal.length})
-        </button>
-        {journalOuvert && (
-          <div className="max-h-40 overflow-y-auto px-3 pb-2">
-            {journal.length === 0 ? (
-              <Vide>Aucun déclenchement.</Vide>
-            ) : (
-              journal.map((d, i) => {
-                // La def peut avoir été supprimée depuis, ou ne désigner aucun marché (baleines) :
-                // sans cible, pas de navigation.
-                const preuve = d.preuve?.origine;
-                const cible = preuve?.symbol && preuve.source
-                  ? { symbol: preuve.symbol, source: preuve.source, ...(preuve.timeframe ? { timeframe: preuve.timeframe } : {}) }
-                  : cibleAlerte(defs, d.alertId);
-                // Marque : la bougie évaluée quand le déclenchement vient d'une clôture, sinon son instant.
-                const tempsMarque = d.preuve?.contexte.derniereBougie?.time ?? d.ts;
-                const contenu = (
-                  <>
-                    <span className="min-w-0 break-words text-text-dim">{d.message}{d.instantane ? ` · ${d.valeur.toLocaleString("fr-FR")} ${d.instantane.unite} · obs. ${new Date(d.instantane.observeLe).toISOString().slice(0, 10)} · ${d.instantane.source}` : ""}</span>
-                    <span className="shrink-0 tabular-nums text-text-dim">{formatHeure(d.ts)}</span>
-                  </>
-                );
-                const classes = "flex w-full items-baseline justify-between gap-2 py-0.5 text-left text-[11px]";
-                return <div key={`${d.alertId}-${d.ts}-${i}`} data-journal-alerte className="flex items-center gap-1">
-                  {cible === null ? <div className={`${classes} min-w-0 flex-1`}>{contenu}</div> : <button
-                    type="button"
-                    onClick={() => void voirAlerte(cible, tempsMarque)}
-                    title="Marquer sur la vue principale"
-                    className={`${classes} min-w-0 flex-1 transition hover:bg-bg`}
-                  >{contenu}</button>}
-                  <button type="button" title="Créer un dossier de décision dans EXPY" className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-text-dim hover:text-text" onClick={() => {
-                    decisionDossiersStore.getState().creerDepuisJournal(d);
-                    windowManagerStore.getState().openWindow("expy");
-                  }}>Dossier</button>
-                </div>;
-              })
-            )}
-          </div>
-        )}
-      </div>
+    </SuiviAlertes>
     </SidebarSection>
 
     {/* Alertes de scan (EQS) : présente seulement s'il en existe (créées depuis le screener). */}

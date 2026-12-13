@@ -41,6 +41,11 @@ function longR(r: number, extra: Partial<TradeJournal> = {}): TradeJournal {
 }
 
 describe("rMultiple", () => {
+  it("écarte les débordements des calculs avec des valeurs importées finies", () => {
+    expect(rMultiple(trade({ sortie: Number.MAX_VALUE, taille: 2 }))).toBeNull();
+    expect(rMultiple(trade({ taille: Number.MAX_VALUE, sortie: 100 }))).toBeNull();
+  });
+
   it("long gagnant : signe positif, taille=2", () => {
     // entree=100, stop=95 → risque=|100−95|×2=10 ; sortie=110 → R=(110−100)×2×(+1)/10 = 20/10 = 2
     const t = trade({ direction: "long", entree: 100, stopInitial: 95, taille: 2, sortie: 110 });
@@ -131,9 +136,9 @@ describe("equityR", () => {
     // A R=2 fermeTs=300, B R=−1 fermeTs=100, C R=3 fermeTs=200, D ouvert (exclu)
     // tri asc : B(100,−1), C(200,−1+3=2), A(300,2+2=4)
     const eq = equityR([
-      longR(2, { fermeTs: 300 }),
-      longR(-1, { fermeTs: 100 }),
-      longR(3, { fermeTs: 200 }),
+      longR(2, { ouvertTs: 0, fermeTs: 300 }),
+      longR(-1, { ouvertTs: 0, fermeTs: 100 }),
+      longR(3, { ouvertTs: 0, fermeTs: 200 }),
       trade({ sortie: null, fermeTs: null }),
     ]);
     expect(eq).toEqual([
@@ -141,6 +146,12 @@ describe("equityR", () => {
       { ts: 200, cumR: 2 },
       { ts: 300, cumR: 4 },
     ]);
+  });
+
+  it("écarte les dates inversées ou hors domaine même si le R prix serait calculable", () => {
+    const lignes = [longR(2, { fermeTs: 999 }), longR(1, { fermeTs: 1e20 }), longR(4, { ouvertTs: -1e20 })];
+    expect(equityR(lignes)).toEqual([]);
+    expect(statsExpy(lignes).n).toBe(0);
   });
 
   it("aucun fermé → tableau vide", () => {
@@ -165,14 +176,14 @@ describe("histogrammeR / BUCKETS_R", () => {
       "[0.5, 1)",
       "[1, 2)",
       "[2, 3)",
-      "[3, 5)",
+      "[3, 5]",
       "> 5",
     ]);
     expect(h.every((b) => b.n === 0)).toBe(true);
   });
 
-  it("bornes : R=−3 dans [−3,−2), R=0 dans [0,0.5), R=5 dans [3,5) ; extrêmes ouverts", () => {
-    // R : −4 (<−3), −3 ([−3,−2)), −0.5 ([−0.5,0)), 0 ([0,0.5)), 2 ([2,3)), 5 ([3,5)), 6 (>5)
+  it("bornes : R=−3 dans [−3,−2), R=0 dans [0,0.5), R=5 dans [3,5] ; extrêmes ouverts", () => {
+    // R : −4 (<−3), −3 ([−3,−2)), −0.5 ([−0.5,0)), 0 ([0,0.5)), 2 ([2,3)), 5 ([3,5]), 6 (>5)
     const h = histogrammeR([
       longR(-4),
       longR(-3),
@@ -188,7 +199,7 @@ describe("histogrammeR / BUCKETS_R", () => {
     expect(n("[−0.5, 0)")).toBe(1); // −0.5 (borne basse incluse)
     expect(n("[0, 0.5)")).toBe(1); // 0
     expect(n("[2, 3)")).toBe(1); // 2
-    expect(n("[3, 5)")).toBe(1); // 5 (borne haute rattrapée par le dernier intervalle)
+    expect(n("[3, 5]")).toBe(1); // 5 (borne haute rattrapée par le dernier intervalle)
     expect(n("> 5")).toBe(1); // 6
   });
 });

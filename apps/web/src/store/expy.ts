@@ -54,6 +54,8 @@ export interface SaisieExpyEnAttente {
     stop: string;
     taille: string;
     sortie: string;
+    ouverture?: string;
+    cloture?: string;
     tags: string;
     note: string;
   };

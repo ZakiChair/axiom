@@ -66,6 +66,14 @@ describe("arrondirNiveauAlerte (pur)", () => {
 });
 
 describe("ajouter", () => {
+  it("préserve les identifiants des sources du ratio dans la définition créée", () => {
+    const symbol = "binance:BTCUSDT|/|binance:ETHUSDT";
+    const prix = alertePrixAuNiveau(symbol, "synthetic", 32, "hausse");
+    expect(prix.symbol).toBe(symbol);
+    expect(alertsStore.getState().ajouter(prix)).toBe(true);
+    expect(alertsStore.getState().defs[0]?.symbol).toBe(symbol);
+  });
+
   it("crée une def active, non calibrée, avec symbole normalisé et id", () => {
     alertsStore.getState().ajouter(NOUVELLE);
     const d = alertsStore.getState().defs[0];

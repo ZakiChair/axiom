@@ -107,7 +107,7 @@ export const WINDOW_REGISTRY = [
   { id: "netliq", title: "Liquidité nette Fed", mnemonic: "NETLIQ", defaultWidth: 640, defaultHeight: 560, nouveau: true, groupe: "Macro & tradfi" },
   { id: "data", title: "Sources de données", mnemonic: "DATA", defaultWidth: 640, defaultHeight: 560, nouveau: true, groupe: "Outils" },
   { id: "dist", title: "Distribution des rendements (VaR)", mnemonic: "DIST", defaultWidth: 560, defaultHeight: 480, nouveau: true, groupe: "Analyse" },
-  { id: "expy", title: "Journal de trades", mnemonic: "EXPY", defaultWidth: 680, defaultHeight: 700, nouveau: true, groupe: "Risque & portefeuille" },
+  { id: "expy", title: "Journal de trading", mnemonic: "EXPY", defaultWidth: 680, defaultHeight: 700, nouveau: true, groupe: "Risque & portefeuille" },
   { id: "paper", title: "Paper trading", mnemonic: "PAPER", defaultWidth: 720, defaultHeight: 640, nouveau: true, groupe: "Risque & portefeuille" },
   { id: "mine", title: "Coût de production (minage)", mnemonic: "MINE", defaultWidth: 640, defaultHeight: 560, nouveau: true, groupe: "On-chain & stablecoins" },
   { id: "whales", title: "Mouvements de baleines", mnemonic: "WHALES", defaultWidth: 640, defaultHeight: 680, menuLabel: "Mouvements de baleines (on-chain & Hyperliquid)", nouveau: true, vercel: "unusable", groupe: "On-chain & stablecoins" },

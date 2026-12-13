@@ -157,6 +157,27 @@ Les snapshots, LIQHL, les alertes baleines et les notifications onglet fermé n�
 
 [Bilan des ajouts, sources et vérifications du 7 septembre](docs/revue-2026-09-07.md).
 
+### Suivre un marché et relire ses trades
+
+Le menu **Fonctions** donne accès au screener, aux alertes et au journal.
+Au clavier, ouvrir la palette avec `Ctrl+K` ou `⌘K`, puis saisir le code de l’outil.
+
+| Outil | Utilisation |
+| --- | --- |
+| **Screener** · `EQS` | Rechercher une paire, filtrer les hausses ou les baisses et trier par variation ou volume. L’étoile modifie le groupe actif de la liste de suivi. Cliquer sur la paire pour afficher son graphique. |
+| **Alertes** · `ALRT` | Pour une alerte de prix sur le marché principal, choisir un écart de ±1 % ou ±5 % si un cours est disponible. Vérifier le niveau et le sens, puis valider avec **Ajouter**. Le seuil reste fixe. Le journal de ce panneau répertorie les déclenchements. |
+| **Journal** · `EXPY` | Ajouter un trade avec **+ Trade** ou retrouver une simulation clôturée dans `PAPER`. Filtrer par période, instrument, sens, état ou tag. Parcourir la courbe au doigt, à la souris ou avec les flèches du clavier. |
+
+Le screener présente un instantané horodaté des paires au comptant Binance
+contre USDT ou USDC sur 24 h. Le bouton **Actualiser les cotations** renouvelle
+cet instantané. Replier cette section pour accéder aux filtres avancés.
+
+Le journal exprime les résultats en multiples du risque initial (R), hors frais
+et financement. La courbe cumule les résultats des trades filtrés dans l’ordre
+des clôtures. Les positions ouvertes et les clôtures sans risque initial
+mesurable sont comptées à part et exclues des statistiques. La période porte
+sur la date de clôture ou, pour une position ouverte, sur la date d’ouverture.
+
 ### AXIS — confluence de signaux
 
 **Stratégies → ＋ AXIS** (toute unité de temps) marque sur le prix les

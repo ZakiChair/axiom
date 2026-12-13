@@ -455,6 +455,42 @@ Neuf ajouts tirés de l'[étude du 6 novembre](docs/outils-analyse-sources-2026-
 Limites et points à confirmer : section « Outils d'analyse et sources (autorisation du
 7 novembre 2026) » de `BUILD-CONTRACT.md`.
 
+### Mesurer les variations après une alerte
+
+Dans **ALRT → Journal**, choisir **Analyser les alertes**. Pour chaque déclenchement,
+**Alert Intelligence** compare le dernier prix enregistré avec la clôture à une minute
+disponible à +1 h, +4 h et +24 h sur la place d’origine. Par exemple, pour une alerte
+à 10 h 20 min 30 s, la mesure à +1 h utilise la minute qui se termine à 11 h 20.
+La bougie de 11 h 20 à 11 h 21 était encore ouverte à l’échéance.
+
+Le bilan présente dix déclenchements par page. La médiane de chaque colonne
+porte sur les variations mesurables de la page.
+Les trois colonnes peuvent couvrir des groupes différents. Les échéances à venir,
+les données manquantes et les alertes sans prix documenté restent hors du calcul.
+Les alertes globales et les séries synthétiques sont exclues. Les variations
+décrivent le marché, indépendamment du sens de l’alerte et de toute exécution.
+
+### Tester la sensibilité d’un backtest
+
+Dans **BT**, lancer un backtest, puis dans **Strategy Lab**, choisir
+**Tester les 9 scénarios**. La case centrale reprend les paramètres de départ.
+Comparer les cases d’une même ligne pour isoler l’effet des frais ou du glissement
+de prix à l’exécution (slippage). Dans une même colonne, les variantes permettent
+d’examiner l’effet du stop ou de l’objectif. Sélectionner une case pour consulter
+les hypothèses, le rendement net, le recul maximal et le nombre de trades.
+
+- Les deux autres lignes diminuent et augmentent le paramètre de 25 %. Pour un
+  stop ATR, seul le multiplicateur varie. Si le stop ou l’objectif choisi est
+  absent du backtest, les variantes le fixent à 2 % et à 5 %.
+- La colonne de gauche majore les frais et celle de droite le slippage.
+  Le surcoût s’applique à l’entrée et à la sortie. Avec des frais de 0,10 %
+  et une majoration de 0,05 point, chaque exécution coûte 0,15 % du montant.
+
+Les scénarios utilisent les mêmes données que le backtest affiché. Ils ne modifient
+ni les réglages de la stratégie ni l’historique des essais. Après rechargement de la
+page, relancer le backtest pour retrouver ses bougies. Cette comparaison sur une
+période commune ne permet pas de valider une stratégie sur une période indépendante.
+
 ### Historique des décisions et nouveaux indicateurs
 
 Dans **BT**, « Versions et historique » enregistre la configuration complète d'un essai,

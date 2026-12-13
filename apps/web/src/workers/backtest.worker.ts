@@ -9,6 +9,7 @@
  * Instancié par le store en `{ type: "module" }` : Vite le bundle en chunk séparé via
  * `new Worker(new URL(...))` — aucune dépendance ajoutée (même pattern que screener.worker).
  */
+import { calculerGrille, type AxeLab, type StatsLab } from "../data/strategyLab";
 import type { Candle } from "@axiom/types";
 import { runBacktest } from "@axiom/backtest";
 import type { ParamsBacktest, ResultatBacktest, StrategieDef } from "@axiom/backtest";
@@ -22,6 +23,10 @@ export interface WorkerRequest {
   params: ParamsBacktest;
 }
 
+/** Une instance dédiée du même worker rejoue le dernier run en mémoire. */
+export type RequeteLab = { type: "lab"; base: WorkerRequest; axe: AxeLab; surcout: number };
+export type ReponseLab = { type: "scenario"; stats: StatsLab } | { type: "erreurLab"; message: string };
+
 /** Réponses émises vers le store. */
 export type WorkerResponse =
   | { type: "progress"; runId: number; phase: "calcul" }
@@ -31,12 +36,20 @@ export type WorkerResponse =
 // Contexte worker typé localement (la lib « webworker » n'est pas chargée dans ce tsconfig ;
 // on n'expose que les méthodes utilisées, comme dans screener.worker.ts).
 const ctx = self as unknown as {
-  postMessage(message: WorkerResponse): void;
-  addEventListener(type: "message", listener: (event: MessageEvent<WorkerRequest>) => void): void;
+  postMessage(message: WorkerResponse | ReponseLab): void;
+  addEventListener(type: "message", listener: (event: MessageEvent<WorkerRequest | RequeteLab>) => void): void;
 };
 
 ctx.addEventListener("message", (event) => {
   const req = event.data;
+  if (req?.type === "lab") {
+    try {
+      calculerGrille(req.base, req.axe, req.surcout, stats => ctx.postMessage({ type: "scenario", stats }));
+    } catch (err) {
+      ctx.postMessage({ type: "erreurLab", message: String(err) });
+    }
+    return;
+  }
   if (!req || req.type !== "run") return;
   try {
     ctx.postMessage({ type: "progress", runId: req.runId, phase: "calcul" });

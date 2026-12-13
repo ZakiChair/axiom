@@ -85,6 +85,7 @@ import {
   TuileStat,
 } from "./ui";
 import { TableTriable, trierLignes, type ColonneTable, type TriTable } from "./TableTriable";
+import { StrategyLab } from "./StrategyLab";
 import { RAISON_LABEL, TradeAnalytics } from "./TradeAnalytics";
 import { risqueStore } from "../store/risque";
 import { backtestHistoryStore } from "../store/backtestHistory";
@@ -1157,6 +1158,8 @@ export function BacktestWindow() {
   const progress = useStore(backtestStore, (s) => s.progress);
   const resultat = useStore(backtestStore, (s) => s.resultat);
   const configRunResultat = useStore(backtestStore, (s) => s.configRunResultat);
+  const requeteLab = useStore(backtestStore, (s) => s.requeteLab);
+  const perime = useStore(backtestStore, s => runPerime(s.signatureRun, configCourante(s)));
   const erreurHistorique = useStore(backtestHistoryStore, (s) => s.erreurSauvegarde);
   // Découpage walk-forward du run courant (pur, O(bougies + trades)) — partagé entre la
   // ligne de frontière de l'équité et la section « Tenue par moitié ».
@@ -1547,6 +1550,7 @@ export function BacktestWindow() {
             <StatsGrid resultat={resultat} />
             <EquityCanvas resultat={resultat} frontiere={partage?.frontiere ?? null} />
             {partage !== null && <WalkForwardSection partage={partage} />}
+            {requeteLab && <StrategyLab key={requeteLab.runId} base={requeteLab} reference={resultat.stats} perime={perime} />}
             <MonteCarloSection resultat={resultat} busy={busy} />
             <TradeAnalytics trades={resultat.trades} />
             <TradesTable trades={resultat.trades} symbol={configRunResultat?.symbol ?? symbol} tf={configRunResultat?.tf ?? tf} />

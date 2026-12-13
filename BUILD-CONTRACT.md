@@ -4666,3 +4666,19 @@ fournisseurs, les dépendances et le moteur d’exécution de simulation.
   de repli. Cette adaptation du [ratio de Peter Martin](https://www.tangotools.com/ui/ui)
   utilise les cours sur une fenêtre glissante, hors distributions et frais.
   Un dénominateur nul laisse le ratio indéfini.
+
+## Analyse des alertes et sensibilité des backtests (13 décembre 2026)
+
+Deux extensions des outils existants, demandées par le propriétaire.
+Elles conservent les fournisseurs, les types partagés et le moteur de simulation.
+
+- **ALRT · Alert Intelligence** utilise la preuve conservée dans le journal et
+  les bougies à la minute du marché d’origine. Chaque mesure à 1, 4 ou 24 heures
+  exige une échéance passée et la clôture de la minute exacte qui la précède.
+  Aucune lecture du marché affiché ni du seuil d’un indicateur ne remplace le
+  prix de référence. Les médianes excluent les cas non mesurés.
+- **BT · Strategy Lab** rejoue la requête du dernier backtest réussi dans un
+  worker, à la demande. La grille conserve les bougies, la période de mesure,
+  l’amorce, les données auxiliaires et les règlements de financement du calcul
+  initial. Les scénarios n’écrivent ni dans la configuration ni dans les archives.
+  Les données utilisées pour les rejouer restent en mémoire.

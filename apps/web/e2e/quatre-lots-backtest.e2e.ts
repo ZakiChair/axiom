@@ -116,6 +116,59 @@ test("snapshot du run, versions complètes et comparaison après rechargement", 
   await expect(comparaison).not.toContainText('"type":"comparaison"');
 });
 
+test("Strategy Lab rejoue les données du run sans remplacer les résultats ni les archives", async ({ page }, testInfo) => {
+  let chargements = 0;
+  await page.route("**/api.binance.com/api/v3/klines*", route => {
+    if (new URL(route.request().url()).searchParams.get("limit") === "1000") chargements++;
+    return route.fulfill({ json: bougies() });
+  });
+  await page.goto("/");
+  const bt = await ouvrirBT(page);
+  await bt.getByRole("button", { name: "Croisement EMA 9/21" }).click();
+  await bt.getByRole("button", { name: "Lancer le backtest" }).click();
+  await expect(bt.getByText("Terminé", { exact: true })).toBeVisible();
+  const lireRun = () => page.evaluate(async cle => {
+    const { backtestStore, configCourante } = await import("/src/store/backtest.ts");
+    const etat = backtestStore.getState();
+    return { config: configCourante(etat), resultat: etat.resultat, historique: localStorage.getItem(cle) };
+  }, CLE);
+  const avant = await lireRun();
+  const nbChargements = chargements;
+  expect(nbChargements).toBeGreaterThan(0);
+  expect(avant.resultat.trades.length).toBeGreaterThan(0);
+  expect(JSON.parse(avant.historique!).runs).toHaveLength(1);
+  const labo = bt.getByRole("region", { name: "Strategy Lab" });
+  const scenario = (n: number) => labo.getByRole("button", { name: "Scénario " + n, exact: true });
+  const lancer = labo.getByRole("button", { name: "Tester les 9 scénarios" });
+  // Un premier worker silencieux permet une annulation déterministe. Le second exécute le vrai moteur.
+  await page.route("**/src/workers/backtest.worker.ts*", route => route.fulfill({
+    contentType: "application/javascript", body: "self.onmessage = () => {}",
+  }), { times: 1 });
+  await Promise.all([page.waitForResponse("**/src/workers/backtest.worker.ts*"), lancer.click()]);
+  await labo.getByRole("button", { name: "Annuler les scénarios" }).click();
+  await expect(lancer).toBeEnabled();
+  expect(await lireRun()).toEqual(avant);
+  await lancer.click();
+  await expect(labo).toContainText("9 / 9 scénarios", { timeout: 10_000 });
+  await expect(labo.getByRole("button", { name: /^Scénario \d+$/ })).toHaveCount(9);
+  await expect(scenario(5)).toHaveAttribute("aria-pressed", "true");
+  const rendement = avant.resultat.stats.pnlTotalPct.toFixed(2) + "%";
+  await expect(scenario(5)).toContainText(rendement);
+  // Même stop, mais davantage de frais ou de slippage.
+  for (const n of [4, 6]) {
+    await scenario(n).click();
+    await expect(scenario(n)).toHaveAttribute("aria-pressed", "true");
+    const avecSurcout = parseFloat(await scenario(n).innerText());
+    expect(avecSurcout).toBeLessThan(parseFloat(rendement));
+  }
+  await labo.screenshot({ path: testInfo.outputPath("strategy-lab.png") });
+  expect(chargements).toBe(nbChargements);
+  expect(await lireRun()).toEqual(avant);
+  await bt.getByLabel("Frais en pourcentage").fill("0.15");
+  await expect(labo.getByRole("button", { name: /^Scénario \d+$/ })).toHaveCount(0);
+  await expect(bt).toContainText("La configuration a changé depuis ce run");
+});
+
 test("bornes intrabar, fin réelle sans funding et comparaison des archives après rechargement", async ({ page }) => {
   const candles = Array.from({ length: 80 }, (_, i) => {
     const time = INSTANT - (80 - i) * HEURE;

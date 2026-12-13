@@ -26,7 +26,7 @@
  *
  * CVD spot/perp-div : moteur + runtime (pont orderflow) + création UI.
  */
-import { useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import {
   decrireAlerte,
@@ -81,7 +81,10 @@ import { SidebarSection } from "./SidebarSection";
 import { Badge, Unusable, Vide } from "./ui";
 import { AlertPrices, SuiviAlertes } from "./AlertPrices";
 import { etatGestion, FILTRES_ALERTES, lireNiveau, type FiltreAlertes } from "./alertsPanel.visuel";
+import { ErrorBoundary } from "./ErrorBoundary";
 import "./alertsPanel.css";
+
+const AlertIntelligence = lazy(() => import("./AlertIntelligence"));
 
 /** Types d'alerte proposés à la création. */
 type TypeAlerte =
@@ -505,6 +508,13 @@ export function AlertsPanel() {
             Journal ({journal.length})
           </button>
         </div>
+        {journalOuvert && journal.length > 0 && (
+          <ErrorBoundary compact scope="Alert Intelligence" recovery="reload">
+            <Suspense fallback={<p role="status">Chargement du bilan…</p>}>
+              <AlertIntelligence journal={journal} />
+            </Suspense>
+          </ErrorBoundary>
+        )}
         {journalOuvert && (
           <div className="max-h-40 overflow-y-auto px-3 pb-2">
             {journal.length === 0 ? (

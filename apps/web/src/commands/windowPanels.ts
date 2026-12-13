@@ -685,8 +685,8 @@ export const commandesBacktest: Commande[] = [
     mnemonique: "BT",
     libelle: "Backtest de stratégie",
     categorie: "panneau",
-    motsCles: ["backtest", "bt", "strategie", "test", "equity", "backtesting", "regles"],
-    apercu: "Ouvre / ferme le backtest de stratégie",
+    motsCles: ["backtest", "bt", "strategie", "test", "equity", "backtesting", "regles", "strategy lab", "sensibilité"],
+    apercu: "Lancez un backtest puis comparez les scénarios de Strategy Lab.",
     action: basculer("backtest"),
   },
 ];

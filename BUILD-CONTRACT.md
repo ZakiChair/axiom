@@ -4682,3 +4682,25 @@ Elles conservent les fournisseurs, les types partagés et le moteur de simulatio
   l’amorce, les données auxiliaires et les règlements de financement du calcul
   initial. Les scénarios n’écrivent ni dans la configuration ni dans les archives.
   Les données utilisées pour les rejouer restent en mémoire.
+
+## AXIS et contrats perpétuels Hyperliquid (13 décembre 2026)
+
+- **AXIS · 3 clôtures** est un mode expérimental de `stratAxis`. Chaque
+  clôture de la séquence doit satisfaire le score acheteur et les filtres
+  actifs. La sortie attend deux scores vendeurs consécutifs, sauf unanimité
+  vendeuse ou déclenchement du stop. Le mode classique reste le défaut.
+  Le graphique, les alertes et le préréglage 4 h de BT utilisent le même
+  calcul. Les anciennes alertes gardent leur configuration et AXIS S/R
+  conserve ses règles. La [mesure historique](scripts/axis/rapport-trois-clotures-2026-12-13.md)
+  sur séries déjà connues ne constitue pas une validation indépendante.
+- **FUT** ouvre la vue Futures de **LIQ**. Le marché sélectionné reste local
+  à la vue. Les données publiques du marché sont séparées des positions et
+  exécutions d’un échantillon de comptes ou d’une adresse publique saisie.
+  Aucune clé, signature ou transmission d’ordre. L’adresse saisie reste en
+  mémoire et les requêtes de compte vont à l’API publique Hyperliquid.
+- Une inversion solde le sens initial puis ouvre le solde opposé. Le seuil de
+  liquidation d’une position reste distinct d’une liquidation exécutée.
+  Cette dernière exige une preuve dans le flux et ne se compte qu’une fois
+  si les deux contreparties sont observées. Le relevé facultatif du collecteur
+  local reste séparé de l’historique par compte. Aucune extrapolation à tous
+  les participants et aucun mélange avec les liquidations d’autres places.

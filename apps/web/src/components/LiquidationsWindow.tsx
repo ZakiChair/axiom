@@ -1,11 +1,13 @@
 /**
- * Fenêtre « Liquidations » (mnémonique LIQ) — SOURCE UNIQUE : lit le buffer borné du
+ * Fenêtre « Liquidations » (mnémonique LIQ) — l’onglet Live lit le buffer borné du
  * singleton (`liqEventsStore`, cf. chart/liquidationMarkers.ts : seed daemon/localStorage/
  * Coinalyze + live) au lieu d'ouvrir son propre WS. Le flux est retenu via
- * `retenirFluxLiq` (refcount) : il est actif dès que la fenêtre est ouverte OU que la
+ * `retenirFluxLiq` (refcount) : il est actif sur Live et Historique ou quand la
  * heatmap du chart est ON — mêmes chiffres partout, un seul jeu de sockets.
  *
- * Deux onglets (primitive `Onglets`) :
+ * Trois onglets (primitive `Onglets`) :
+ *  • « Futures » (commande FUT) — lecture ponctuelle de Hyperliquid par actif, isolée
+ *    du marché du graphe et du flux multi-places.
  *  • « Live » — totaux/stats sur FENÊTRE GLISSANTE (5m/1h/24h), barre de dominance,
  *    mini-histogramme temporel (shorts ↑ / longs ↓), et le feed des ~60 dernières liq du
  *    buffer avec hiérarchie de magnitude (barre de fond log, ≥ $1M en gras) ; les
@@ -24,9 +26,10 @@
  * (throttlée ~500 ms) et une horloge lente y transitent ; les événements sont lus à la
  * volée dans le store vanilla. Rendu par FloatingWindow (frame fournie par App.tsx).
  */
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { marketStore } from "../store/market";
+import { liquidationsUiStore, type OngletLiq } from "../store/futuresHlUi";
 import { okxCouvre } from "../data/liquidations";
 import {
   liqEventsStore,
@@ -1037,25 +1040,36 @@ function ContenuHistorique({
   );
 }
 
-// ─────────────────────────── Fenêtre (onglets Live / Historique) ───────────────────────────
+// ───────────────────── Fenêtre (onglets Live / Historique / Futures) ───────────────────────
 
-type OngletId = "live" | "historique";
-const ONGLETS: ReadonlyArray<{ id: OngletId; label: string }> = [
+const FuturesHl = lazy(() => import("./FuturesHl"));
+const ONGLETS: ReadonlyArray<{ id: OngletLiq; label: string }> = [
   { id: "live", label: "Live" },
   { id: "historique", label: "Historique" },
+  { id: "futures", label: "Futures" },
 ];
 
 export function LiquidationsWindow() {
-  const [onglet, setOnglet] = useState<OngletId>("live");
+  const onglet = useStore(liquidationsUiStore, (s) => s.onglet);
   const symbol = useStore(marketStore, (s) => s.symbol);
   // Fenêtre de l'onglet Historique, levée ici pour survivre au changement d'onglet
   // (le sélecteur — cf. SelecteurFenetreHisto — vit dans la rangée « Réglages » du corps).
   const [fenetre, setFenetre] = useState<FenetreHistoId>("24h");
 
-  // Retient le flux du singleton (refcount) TANT QUE la fenêtre est ouverte, quel que soit
-  // l'onglet affiché : source unique fenêtre + heatmap. Le changement de symbole est géré
-  // par le singleton lui-même (reseed daemon/localStorage).
-  useEffect(() => retenirFluxLiq(), []);
+  // Le passage Live ↔ Historique ne coupe pas la collecte. FUT n’ouvre aucune socket.
+  const futures = onglet === "futures";
+  useEffect(() => {
+    if (!futures) return retenirFluxLiq();
+  }, [futures]);
+  const onglets = <Onglets options={ONGLETS} actif={onglet}
+    onChange={(onglet) => liquidationsUiStore.setState({ onglet })} />;
+  if (futures) {
+    return (
+      <Suspense fallback={<>{onglets}<Chargement /></>}>
+        <FuturesHl>{onglets}</FuturesHl>
+      </Suspense>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -1068,7 +1082,7 @@ export function LiquidationsWindow() {
             : `${symbol} · historique daemon (rétention 30 j)`
         }
       />
-      <Onglets options={ONGLETS} actif={onglet} onChange={setOnglet} />
+      {onglets}
       {onglet === "live" ? (
         <ContenuLive />
       ) : (

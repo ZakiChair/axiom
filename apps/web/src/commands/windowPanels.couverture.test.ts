@@ -116,7 +116,8 @@ describe("couverture ⌘K du registre de fenêtres", () => {
     // CQTAKR déplie une section de DES, CQMINE une sous-section de CHAIN : une bascule
     // FERMERAIT la fenêtre déjà ouverte (l'inverse de l'effet attendu) et compterait à tort
     // comme couverture ⌘K de DES / CHAIN. TOP ouvre MAP sur son onglet « Classement ».
-    expect([...new Set(fenetresOuvertes)].sort()).toEqual(["derivatives", "marketMap", "onchain"]);
+    expect([...new Set(fenetresOuvertes)].sort()).toEqual(["derivatives", "liquidations", "marketMap", "onchain"]);
+    expect(fenetresBasculees.filter((id) => id === "liquidations")).toHaveLength(1); // LIQ uniquement, FUT navigue.
     expect(fenetresBasculees).not.toContain("derivatives");
     expect(fenetresBasculees).not.toContain("onchain");
     expect(fenetresBasculees.filter((id) => id === "marketMap")).toHaveLength(2); // MAP et IMAP seulement

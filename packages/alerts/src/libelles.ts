@@ -15,7 +15,7 @@
  * est coupé. Seule la sortie `etat` porte le statut des campagnes (`statutAxis`, le même que sur
  * le graphe) ; toute autre sortie, réactions sur zone forte et pré-signal compris, est « non mesuré ».
  */
-import { getIndicator, REGIME_TESTE, resolveParams, statutAxis } from "@axiom/indicators";
+import { getIndicator, modeSignalAxis, REGIME_TESTE, resolveParams, statutAxis } from "@axiom/indicators";
 import { comparer } from "./comparer";
 import { decrireCondition } from "./describe";
 import type { AlertDef, Condition } from "./types";
@@ -47,7 +47,11 @@ function nomSortie(c: CondIndicateur, cle: string): string {
  * stop suiveur, filtre ADX, régime hors de 0 et de la valeur testée, marge S/R d'AXIS S/R.
  */
 function statutEtat(c: CondIndicateur, unite: AlertDef["timeframe"]): string {
-  if (c.indicateurId === "stratAxis" && c.params?.repliConfirme === true) return "sur repli non validé";
+  if (c.indicateurId === "stratAxis") {
+    const mode = modeSignalAxis(c.params);
+    if (mode === "repli") return "sur repli non validé";
+    if (mode === "persistance") return "3 clôtures non validé";
+  }
   if (unite === undefined) return `${NON_MESURE} hors 4h`;
   const idef = getIndicator(c.indicateurId);
   const p = idef ? resolveParams(idef, c.params) : c.params;

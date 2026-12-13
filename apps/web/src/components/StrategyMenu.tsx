@@ -103,7 +103,7 @@ export function StrategyMenu({ initialOpen = false, retrouver }: { initialOpen?:
     if (!q) return strategies;
     return strategies.filter(
       (d) => d.name.toLowerCase().includes(q) || d.id.toLowerCase().includes(q) ||
-        (d.id === "stratAxis" && "axis sur repli".includes(q)),
+        (d.id === "stratAxis" && ["axis sur repli", "axis 3 clôtures", "axis 3 clotures", "persistance"].some(s => s.includes(q))),
     );
   }, [q, strategies]);
 
@@ -299,7 +299,7 @@ export function StrategyMenu({ initialOpen = false, retrouver }: { initialOpen?:
                   <span aria-hidden="true" className="text-accent">+</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{def.name}</span>
-                    {def.id === "stratAxis" && <small>Confluence de six indicateurs · classique ou sur repli</small>}
+                    {def.id === "stratAxis" && <small>Six indicateurs · classique, sur repli ou 3 clôtures</small>}
                     {def.id === "stratAxisSr" && <small>Supports, résistances et réactions du prix</small>}
                   </span>
                   {raisonUnusable !== null && (

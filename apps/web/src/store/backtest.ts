@@ -30,7 +30,7 @@ import type {
 } from "@axiom/backtest";
 import { raisonTimeframeBacktest } from "@axiom/backtest";
 import { marketStore } from "./market";
-import { alignAux, getIndicator, resolveParams } from "@axiom/indicators";
+import { alignAux, getIndicator, modeSignalAxis, resolveParams } from "@axiom/indicators";
 import { binanceAdapter } from "../data/binance";
 import { refSymbolStore } from "./refSymbol";
 import {
@@ -259,6 +259,13 @@ const AXIS_REPLI: OperandeSpec = {
   make: () => ({ type: "indicateur", indicateurId: "stratAxis", params: { repliConfirme: true }, output: "etat" }),
 };
 
+const AXIS_PERSISTANCE: OperandeSpec = {
+  id: "stratAxis:etat:persistance",
+  label: "AXIS 3 clôtures (état, expérimental)",
+  categorie: "indicateur",
+  make: () => ({ type: "indicateur", indicateurId: "stratAxis", params: { troisClotures: true }, output: "etat" }),
+};
+
 /** Catalogue curé des opérandes proposés dans le builder. */
 export const CATALOGUE_OPERANDES: OperandeSpec[] = [
   prix("close", "Prix (close)"),
@@ -291,6 +298,7 @@ export const CATALOGUE_OPERANDES: OperandeSpec[] = [
   // (`chargerRefCloseBacktest`).
   indFixe("stratAxis", "etat", "AXIS (état : 1 acheté, 0 à plat)", {}),
   AXIS_REPLI,
+  AXIS_PERSISTANCE,
   indFixe("stratAxis", "score", "AXIS (score −6 à +6)", {}),
   indFixe("stratAxisSr", "etat", "AXIS S/R (état : 1 acheté, 0 à plat)", {}),
   indFixe("stratAxisSr", "score", "AXIS S/R (score −6 à +6)", {}),
@@ -307,7 +315,11 @@ export function specParId(id: string): OperandeSpec | undefined {
 export function decrireOperande(op: Operande): { specId: string; param?: number } {
   if (op.type === "prix") return { specId: `prix:${op.champ}` };
   if (op.type === "constante") return { specId: "constante" };
-  if (op.indicateurId === "stratAxis" && op.output === "etat" && op.params?.repliConfirme === true) return { specId: AXIS_REPLI.id };
+  if (op.indicateurId === "stratAxis" && op.output === "etat") {
+    const mode = modeSignalAxis(op.params);
+    if (mode === "repli") return { specId: AXIS_REPLI.id };
+    if (mode === "persistance") return { specId: AXIS_PERSISTANCE.id };
+  }
   const specId = `${op.indicateurId}:${op.output}`;
   const spec = specParId(specId);
   if (spec?.paramKey !== undefined) {
@@ -399,6 +411,14 @@ const bollBasis = (): Operande => ({
 });
 const prixClose: Operande = { type: "prix", champ: "close" };
 const constante = (v: number): Operande => ({ type: "constante", valeur: v });
+function varianteAxis(id: string, name: string, etat: OperandeSpec): StrategiePreset {
+  return {
+    id, name, tf: "4h", direction: "long", tailleFixe: 1000, stopPct: null, targetPct: null,
+    reglesEntree: [{ type: "comparaison", gauche: etat.make(), comparateur: ">=", droite: constante(1) }],
+    reglesSortie: [{ type: "comparaison", gauche: etat.make(), comparateur: "<=", droite: constante(0) }],
+    builtin: true,
+  };
+}
 const rsi14 = (): Operande => ({
   type: "indicateur",
   indicateurId: "rsi",
@@ -631,18 +651,8 @@ export const BUILTIN_STRATEGIES: StrategiePreset[] = [
     reglesSortie: [{ type: "comparaison", gauche: axisEtat(), comparateur: "<=", droite: constante(0) }],
     builtin: true,
   },
-  {
-    id: "builtin:axis-repli",
-    name: "AXIS sur repli (4h) · expérimental",
-    tf: "4h",
-    direction: "long",
-    tailleFixe: 1000,
-    stopPct: null,
-    targetPct: null,
-    reglesEntree: [{ type: "comparaison", gauche: AXIS_REPLI.make(), comparateur: ">=", droite: constante(1) }],
-    reglesSortie: [{ type: "comparaison", gauche: AXIS_REPLI.make(), comparateur: "<=", droite: constante(0) }],
-    builtin: true,
-  },
+  varianteAxis("builtin:axis-repli", "AXIS sur repli (4h) · expérimental", AXIS_REPLI),
+  varianteAxis("builtin:axis-persistance", "AXIS 3 clôtures (4h) · expérimental", AXIS_PERSISTANCE),
   {
     id: "builtin:axis-sr",
     name: "AXIS S/R confluence (4h)",

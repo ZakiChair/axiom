@@ -401,7 +401,7 @@ export function App() {
         <SessionStrip />
         {vueCourbe ? <div className="terminal-preview">
           {vueAxis
-            ? <button type="button" title="AXIS sur repli · essai" onClick={() => voirSignalAxis()}>AXIS · Dernier signal</button>
+            ? <button type="button" title="Retrouver le dernier signal AXIS" onClick={() => voirSignalAxis()}>AXIS · Dernier signal</button>
             : apercuTheme
               ? <button className="theme-save" type="button" onClick={() => themeStore.getState().setTheme(apercuTheme)}>
                   Conserver {THEME_LABEL[apercuTheme]}

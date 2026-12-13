@@ -23,6 +23,7 @@ export {
   SEUIL_CONFIANCE_RETOURNEMENT_AXIS,
   MAX_RETOURNEMENTS_AXIS,
   statutAxis,
+  modeSignalAxis,
   REGIME_TESTE,
   type RetournementPotentielAxis,
   type ComposantesRetournementAxis,

@@ -203,15 +203,62 @@ sur la date de clôture ou, pour une position ouverte, sur la date d’ouverture
 La commande `THEME PAPERTRADE` active le thème clair PaperTrade.
 Les couleurs peuvent être personnalisées dans **Réglages → Apparence**.
 
+### Futures et liquidations Hyperliquid
+
+Ouvre **FUT** dans la palette de commandes ou choisis **Futures** dans
+**LIQ**. Le sélecteur change le contrat perpétuel étudié sans modifier le
+graphique. Le prix de référence (*mark*), la variation sur 24 h, le taux de
+financement, l’intérêt ouvert en dollars et le volume sur 24 h décrivent
+le [marché Hyperliquid](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals).
+
+Pour examiner les comptes, le panneau retient jusqu’à trois adresses publiques
+par montant échangé dans les dernières transactions de cet actif. Le choix
+peut changer au rafraîchissement. **Auto · 1 min** active la mise à jour
+tant que le panneau est visible. Elle s’arrête en cas d’erreur ou de quota
+atteint. Pour suivre un seul compte, utilise
+**Filtrer par adresse** et valide son adresse publique. La requête part
+directement vers Hyperliquid. Aucune connexion de portefeuille n’est requise.
+
+- **Positions** sépare les longs et les shorts de cet échantillon. Le prix
+  de liquidation d’une position ouverte est un seuil susceptible de changer.
+- **Exécutions** permet d’isoler les fermetures et les réductions de la
+  dernière heure. Lors d’une inversion, la quantité qui solde la première
+  position apparaît séparément du solde qui ouvre l’autre sens.
+- **Liquidations** recense les exécutions pour lesquelles Hyperliquid
+  [identifie le compte liquidé](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions).
+  Sans filtre d’adresse, la vue inclut les liquidations observées chez une
+  contrepartie et dédoublonne les exécutions. Avec le filtre, seules celles
+  de l’adresse choisie apparaissent. Le relevé facultatif du collecteur
+  local `axiomd` est présenté à part pour éviter les doubles comptes.
+
+L’[historique par compte](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint)
+peut être tronqué à 2 000 exécutions, tous actifs confondus, dans une réponse.
+Un résultat vide ne renseigne donc pas sur le reste du marché.
+
 ### AXIS — confluence de signaux
 
+Dans **Stratégies → AXIS**, choisis **Classique** (par défaut), **Sur repli**
+ou **3 clôtures**. Ce dernier attend trois clôtures consécutives qui satisfont
+le score d’achat et les filtres actifs. Comme pour « Sur repli », la vente
+attend deux clôtures vendeuses, sauf si les six votes sont vendeurs ou si
+le stop suiveur se déclenche. Le graphique, les nouvelles alertes et le
+préréglage de **BT** partagent la règle. Les alertes déjà créées conservent
+leurs paramètres.
+
+Sur 16 actifs en 4 h de janvier 2024 à novembre 2026, la part des positions
+clôturées en perte dans les 48 h passe de **63/655** en classique à **42/550**
+avec trois clôtures. La part de positions gagnantes passe de 36,95 % à 36,00 %.
+La durée des positions augmente et peut repousser certaines pertes au-delà
+de 48 h. Ces séries ont déjà servi à des études précédentes. Le mode reste
+expérimental. Voir la [comparaison et ses limites](scripts/axis/rapport-trois-clotures-2026-12-13.md).
+
 **Stratégies → ＋ AXIS** (toute unité de temps) marque sur le prix les
-**achats** (▲) et les **ventes** (▼). À la clôture, six votes (EMA 20/50,
+**achats** (▲) et les **ventes** (▼). En mode classique, six votes (EMA 20/50,
 Supertrend, DMI filtré par l'ADX, MACD, RSI contre 50 et CMF) forment un score
 de −6 à +6 : achat à score ≥ +5 avec clôture au-dessus de l'EMA 200, vente à
-score ≤ −4 — lecture long/plat, sans vente à découvert. La bougie en formation
-n'est jamais lue ; le survol détaille le score, chaque vote et la performance
-depuis l'achat. Lecture indicative absente de BT, **testée le 7 octobre 2026
+score ≤ −4 — lecture long/plat, sans vente à découvert. Les signaux sont
+confirmés à la clôture. Le survol détaille le score, chaque vote et la
+performance depuis l'achat. La règle de départ a été **testée le 7 octobre 2026
 sur données jamais vues** (BTC/ETH/XRP/SOL, 4h, 2017-2024, protocole figé avant
 calcul) : verdict FAVORABLE, mais pas mieux qu'une EMA 200 seule en PnL total
 sur 3 actifs sur 4 — mesure passée, jamais une promesse. La **couche

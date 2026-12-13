@@ -338,14 +338,22 @@ export function positionsAxis(
 /** Raison d'une sortie : retournement du score (v2) ou close sous le stop suiveur (v3). */
 export type RaisonSortieAxis = "score" | "stop";
 
+type ModeSignalAxis = "classique" | "repli" | "persistance";
+
+/** Les anciennes instances et alertes sur repli gardent la priorité en cas de conflit. */
+export function modeSignalAxis(params?: Record<string, number | boolean | string>): ModeSignalAxis {
+  return params?.repliConfirme === true ? "repli" : params?.troisClotures === true ? "persistance" : "classique";
+}
+
 /**
  * Positions de la v3 : entrées de `positionsAxis`, sorties par score OU par stop
  * suiveur à cliquet (plus haut close depuis l'entrée − stopAtr × ATR). `pos` comme
  * `positionsAxis` ; `stop` : niveau en vigueur après chaque clôture tenue (absent à
  * plat, à la bougie de sortie, sans stop) ; `raisons` : bougie de sortie → raison.
- * Sans stop ni repli, même série que positionsAxis. En mode repli, la clôture
- * doit reculer alors que la confluence reste suffisante. Le score vendeur
- * doit persister deux clôtures, sauf unanimité. Un stop n'attend jamais.
+ * En classique sans stop, même série que positionsAxis. Le repli exige une
+ * clôture en baisse. La persistance exige trois clôtures de suite avec score
+ * ET filtres acheteurs. Ces deux variantes attendent deux clôtures vendeuses,
+ * sauf unanimité. Un stop n'attend jamais.
  */
 export function positionsStopAxis(
   score: Array<number | undefined>,
@@ -356,27 +364,31 @@ export function positionsStopAxis(
   seuilVente: number,
   fin: number,
   stopAtr: number,
-  repliConfirme = false
+  choix: ModeSignalAxis | boolean = "classique"
 ): { pos: Array<number | undefined>; stop: Array<number | undefined>; raisons: Map<number, RaisonSortieAxis> } {
+  // Les anciens appels passaient directement le booléen repliConfirme.
+  const mode = typeof choix === "boolean" ? (choix ? "repli" : "classique") : choix;
   const n = score.length;
   const posSerie: Array<number | undefined> = new Array(n).fill(undefined);
   const stop: Array<number | undefined> = new Array(n).fill(undefined);
   const raisons = new Map<number, RaisonSortieAxis>();
   let pos: number | undefined;
   let arme = false;
+  let confirmations = 0;
   let plusHaut = -Infinity;
   let stopCourant: number | undefined;
   for (let i = 0; i < n; i++) {
     const s = score[i];
     const c = closes[i];
     if (s === undefined || i > fin) {
+      confirmations = 0;
       posSerie[i] = pos;
       stop[i] = pos === 1 ? stopCourant : undefined;
       continue;
     }
     if (pos === 1) {
       const sortieScore = s <= -seuilVente &&
-        (!repliConfirme || s === -6 || (score[i - 1] ?? Infinity) <= -seuilVente);
+        (mode === "classique" || s === -6 || (score[i - 1] ?? Infinity) <= -seuilVente);
       // Le niveau comparé a été fixé sur les bougies ≤ i−1 : la bougie i ne peut pas
       // relever le stop qui la coupe (décision à la clôture, sans regard sur elle-même).
       const sortieStop = stopAtr > 0 && stopCourant !== undefined && c !== undefined && c < stopCourant;
@@ -401,13 +413,15 @@ export function positionsStopAxis(
     }
     pos = 0;
     const tendance = auDessus[i];
+    // Un score ou filtre manquant interrompt la suite, sans réarmer un achat.
+    const achat = s >= seuil && tendance === true;
+    if (mode === "persistance") confirmations = achat && arme ? confirmations + 1 : 0;
     if (tendance !== undefined) {
-      const achat = s >= seuil && tendance;
-      // Le repli règle le moment de l'entrée. Il ne réarme jamais une confluence
-      // déjà en cours à l'amorce ou à la sortie d'un stop.
       const precedent = closes[i - 1];
-      const repli = c !== undefined && precedent !== undefined && c < precedent;
-      if (achat && arme && (!repliConfirme || repli)) {
+      const pret = mode === "repli" ? c !== undefined && precedent !== undefined && c < precedent
+        : mode === "persistance" ? confirmations >= 3 : true;
+      if (achat && arme && pret) {
+        confirmations = 0;
         pos = 1;
         plusHaut = c ?? -Infinity;
         const a = atr[i];
@@ -708,7 +722,7 @@ export interface CoeurAxis {
   ref: Array<number | undefined> | undefined;
   emaRef: Array<number | undefined> | undefined;
   regime: number;
-  repliConfirme?: boolean;
+  mode?: ModeSignalAxis;
   pos: Array<number | undefined>;
   stop: Array<number | undefined>;
   raisons: Map<number, RaisonSortieAxis>;
@@ -753,19 +767,19 @@ function coeurAxis(
   const emaRef = ref === undefined ? undefined : emaDepuisPremiereDefinie(ref, regime);
   const regimeVrai = (i: number): boolean =>
     regime <= 0 || ref?.[i] === undefined || emaRef?.[i] === undefined || ref[i]! > emaRef[i]!;
-  const repliConfirme = params.repliConfirme === true;
+  const mode = modeSignalAxis(params);
   const { pos, stop, raisons } = positionsStopAxis(
     score,
     tendance.map((t, i) => (t === undefined ? undefined : (closes[i] ?? t) > t && (!filtre || force(i, 1).fort) && adxSuffisant(i) && regimeVrai(i))),
     closes,
-    rma(trueRange(candles), ATR_STOP_PERIODE),
+    stopAtr > 0 ? rma(trueRange(candles), ATR_STOP_PERIODE) : [],
     Number(params.seuil ?? 5),
     Number(params.seuilVente ?? 4),
     fin,
     stopAtr,
-    repliConfirme
+    mode
   );
-  return { votes, score, flux, adx, ref, emaRef, regime, repliConfirme, pos, stop, raisons, fin };
+  return { votes, score, flux, adx, ref, emaRef, regime, mode, pos, stop, raisons, fin };
 }
 
 /**
@@ -796,7 +810,7 @@ export function signauxAxis(
   candles: Candle[],
   params: Record<string, number | boolean | string>,
   ctx: CalcContext,
-  { votes, score, flux, adx, ref, emaRef, regime, repliConfirme, pos, stop, raisons }: CoeurAxis,
+  { votes, score, flux, adx, ref, emaRef, regime, mode = "classique", pos, stop, raisons }: CoeurAxis,
   mentionEntree: (idx: number, close: number) => string = () => "",
   suffixe = ""
 ): {
@@ -826,11 +840,13 @@ export function signauxAxis(
 
   const noms = [`EMA ${params.emaRapide}/${params.emaLente}`, "Supertrend", "DMI", "MACD", "RSI", "CMF"];
   const textes = textesAxis(ctx.timeframe, stopAtr, adxEntree, regime);
-  const reserve = repliConfirme
-    ? "AXIS sur repli non validé · résultats historiques des autres modes non applicables"
+  const variante = mode === "repli" ? "sur repli" : mode === "persistance" ? "3 clôtures" : "";
+  const reserve = variante
+    ? `AXIS ${variante} non validé · résultats historiques des autres modes non applicables`
     : (filtre ? RESERVE_FILTRE + suffixeRegime(ctx.timeframe, regime) + suffixeAdx(adxEntree) + suffixeStop(stopAtr) : textes.signaux) + suffixe;
   // Statut court en tête, après le score : seul lisible au téléphone. La fin de l'infobulle ne change pas.
-  const statut = repliConfirme ? "repli non validé" : statutAxis(ctx.timeframe, filtre, stopAtr > 0 || adxEntree > 0 || (regime > 0 && regime !== REGIME_TESTE) || suffixe !== "");
+  const statut = mode === "repli" ? "repli non validé" : mode === "persistance" ? "3 clôtures non validé"
+    : statutAxis(ctx.timeframe, filtre, stopAtr > 0 || adxEntree > 0 || (regime > 0 && regime !== REGIME_TESTE) || suffixe !== "");
   // Mention d'amorce, placée avant la couche flux : la fin de l'infobulle (« ; qualification) — réserve »)
   // reste celle que les tests croisés comparent aux formulations figées des campagnes.
   const amorce = texteAmorce(n);
@@ -869,7 +885,8 @@ export function signauxAxis(
           : ", garde-fou de régime non appliqué (référence indisponible)"
         : "") +
       mentionEntree(idx, b.close);
-    const motif = !repliConfirme || parStop ? ""
+    const motif = !variante || parStop ? ""
+      : achat && mode === "persistance" ? ", trois clôtures acheteuses consécutives"
       : achat ? `, repli sous la clôture précédente (${prix(candles[idx - 1]!.close)})`
       : s === -6 ? ", six votes vendeurs" : ", deux clôtures vendeuses consécutives";
     marqueurs.push({
@@ -882,13 +899,13 @@ export function signauxAxis(
         `AXIS ${achat ? "achat" : parStop ? "stop" : "vente"}${fort} — score ${s > 0 ? "+" : ""}${s}/6 · ${statut} — ` +
         `${noms.map((nom, w) => `${nom} ${fleche(v[w] ?? 0)}`).join(", ")} ; ` +
         `${achat ? entree : sortie}${motif}${amorce} ; ` +
-        `flux ${qualite} (${texteFlux(flux[idx] ?? {}, oiBougies)} ; ${repliConfirme ? NON_MESURE : textes.qualification}) — ${reserve}`,
+        `flux ${qualite} (${texteFlux(flux[idx] ?? {}, oiBougies)} ; ${variante ? NON_MESURE : textes.qualification}) — ${reserve}`,
     });
     if (k >= recents.length - MAX_LABELS_SORTIE) {
       labels.push({
         idx,
         valeur,
-        texte: achat ? `Achat${repliConfirme ? " · repli" : fort}` : `${parStop ? "Stop" : "Vente"}${fort} ${resultat}`,
+        texte: achat ? `Achat${mode === "repli" ? " · repli" : variante ? " · 3 clôtures" : fort}` : `${parStop ? "Stop" : "Vente"}${fort} ${resultat}`,
         couleur,
         cible: "prix",
         position: achat ? "dessous" : "dessus",
@@ -981,6 +998,7 @@ export const stratAxis: IndicatorDef = {
   inputs: [
     ...ENTREES_AXIS_COMMUNES,
     { key: "repliConfirme", name: "Achat sur repli et vente confirmée", type: "boolean", default: false },
+    { key: "troisClotures", name: "Trois clôtures acheteuses et vente confirmée", type: "boolean", default: false },
   ],
   outputs: [
     { key: "prixSignal", name: "Prix d'achat", style: "line" },
@@ -1007,7 +1025,7 @@ export const stratAxis: IndicatorDef = {
       const achat = sens > 0;
       const valeur = achat ? c.low : c.high;
       // Sans delta taker, le sens vient du corps seul : population hors de la mesure.
-      const mesure = coeur.repliConfirme || f.delta === undefined ? NON_MESURE : achat ? textes.fortAchat : textes.forteVente;
+      const mesure = coeur.mode !== "classique" || f.delta === undefined ? NON_MESURE : achat ? textes.fortAchat : textes.forteVente;
       marqueurs.push({
         idx,
         valeur,
@@ -1047,8 +1065,10 @@ enregistrerSpecStrategie({
   name: "AXIS",
   inputsStrategie: stratAxis.inputs,
   position: positionAxis,
-  libelles: (params) => params.repliConfirme === true ? {
-    long: "AXIS sur repli non validé · clôture en baisse avec confluence acheteuse",
+  libelles: (params) => modeSignalAxis(params) !== "classique" ? {
+    long: modeSignalAxis(params) === "repli"
+      ? "AXIS sur repli non validé · clôture en baisse avec confluence acheteuse"
+      : "AXIS 3 clôtures non validé · trois clôtures acheteuses consécutives",
     short: "AXIS ne vend jamais à découvert",
     sortie: "Deux clôtures vendeuses, six votes vendeurs ou stop suiveur",
   } : ({

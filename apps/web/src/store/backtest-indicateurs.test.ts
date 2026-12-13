@@ -36,7 +36,7 @@ describe("opérandes et preset AXIS (sorties masquées, 9 octobre 2026)", () => 
     expect(srScore?.make()).toEqual({ type: "indicateur", indicateurId: "stratAxisSr", params: {}, output: "score" });
     expect(support?.make()).toEqual({ type: "indicateur", indicateurId: "stratAxisSr", params: {}, output: "support" });
     expect(resistance?.make()).toEqual({ type: "indicateur", indicateurId: "stratAxisSr", params: {}, output: "resistance" });
-    expect(CATALOGUE_OPERANDES.filter((s) => s.id.startsWith("stratAxis:"))).toHaveLength(3);
+    expect(CATALOGUE_OPERANDES.filter((s) => s.id.startsWith("stratAxis:"))).toHaveLength(4);
     expect(CATALOGUE_OPERANDES.filter((s) => s.id.startsWith("stratAxisSr:"))).toHaveLength(4);
     expect(decrireOperande(etat!.make()!)).toEqual({ specId: "stratAxis:etat" });
     expect(decrireOperande(score!.make()!)).toEqual({ specId: "stratAxis:score" });
@@ -52,12 +52,15 @@ describe("opérandes et preset AXIS (sorties masquées, 9 octobre 2026)", () => 
     expect(preset?.reglesSortie).toEqual([{ type: "comparaison", gauche: etat, comparateur: "<=", droite: { type: "constante", valeur: 0 } }]);
   });
 
-  it("restitue le mode sur repli à l’identique en entrée et sortie dans l’éditeur", () => {
-    const spec = specParId("stratAxis:etat:repli")!;
+  it.each([
+    ["repli", "repliConfirme"],
+    ["persistance", "troisClotures"],
+  ])("restitue le mode %s à l’identique en entrée et sortie dans l’éditeur", (mode, cle) => {
+    const spec = specParId(`stratAxis:etat:${mode}`)!;
     const op = spec.make();
-    expect(op).toEqual({ type: "indicateur", indicateurId: "stratAxis", params: { repliConfirme: true }, output: "etat" });
+    expect(op).toEqual({ type: "indicateur", indicateurId: "stratAxis", params: { [cle]: true }, output: "etat" });
     expect(decrireOperande(op)).toEqual({ specId: spec.id });
-    const preset = BUILTIN_STRATEGIES.find(p => p.id === "builtin:axis-repli")!;
+    const preset = BUILTIN_STRATEGIES.find(p => p.id === `builtin:axis-${mode}`)!;
     expect(preset.reglesEntree).toEqual([{ type: "comparaison", gauche: op, comparateur: ">=", droite: { type: "constante", valeur: 1 } }]);
     expect(preset.reglesSortie).toEqual([{ type: "comparaison", gauche: op, comparateur: "<=", droite: { type: "constante", valeur: 0 } }]);
   });
@@ -84,6 +87,10 @@ describe("opérandes et preset AXIS (sorties masquées, 9 octobre 2026)", () => 
     expect(r.trades.map((t) => t.tempsEntree)).toEqual([fixture[61]!.time, fixture[108]!.time, fixture[281]!.time]);
     expect(r.trades.map((t) => t.tempsSortie)).toEqual([fixture[89]!.time, fixture[140]!.time, fixture[299]!.time]);
     expect(r.trades).toHaveLength(3);
+    etat50.params.troisClotures = true;
+    const confirme = runBacktest(fixture, strat, { fraisPct: 0, slippagePct: 0, capitalInitial: 10_000, timeframe: "4h" });
+    expect(confirme.trades.map(t => t.tempsEntree)).toEqual([73, 110, 283].map(i => fixture[i]!.time));
+    expect(confirme.trades.map(t => t.tempsSortie)).toEqual([90, 141, 299].map(i => fixture[i]!.time));
   });
 });
 

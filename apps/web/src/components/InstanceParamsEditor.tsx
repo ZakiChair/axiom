@@ -79,7 +79,7 @@ export function InstanceParamsEditor({
 
   return (
     <div className="flex flex-col gap-1.5 px-2 pb-2">
-      {def.inputs.filter(input => !modeAxisAffiche || input.key !== "repliConfirme").map((input) => (
+      {def.inputs.filter(input => !modeAxisAffiche || (input.key !== "repliConfirme" && input.key !== "troisClotures")).map((input) => (
         <label key={input.key} className="flex items-center justify-between gap-2 text-xs text-neutral-300">
           <span className="truncate">{input.name}</span>
           {renderControl(input)}

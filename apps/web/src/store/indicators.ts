@@ -16,7 +16,7 @@
  */
 import { createStore } from "zustand/vanilla";
 import type { IndicatorDef, IndicatorInstance } from "@axiom/types";
-import { getIndicator, resolveParams } from "@axiom/indicators";
+import { getIndicator, modeSignalAxis, resolveParams } from "@axiom/indicators";
 import { suffixeUnite } from "../chart/uniteParam";
 
 /** Jeu de paramètres d'un indicateur (miroir du type des `params` d'IndicatorInstance). */
@@ -140,10 +140,11 @@ export function computeKey(defId: string, params: IndicatorParams): string {
  */
 export function formatInstanceLabel(def: IndicatorDef, params: IndicatorParams): string {
   const resolus = resolveParams(def, params);
-  const nom = def.id === "stratAxis" && resolus.repliConfirme === true ? "AXIS · Sur repli" : def.name;
+  const mode = def.id === "stratAxis" ? modeSignalAxis(resolus) : "classique";
+  const nom = mode === "repli" ? "AXIS · Sur repli" : mode === "persistance" ? "AXIS · 3 clôtures" : def.name;
   // Une instance complète aux réglages usuels n'a pas besoin d'une suite de seize nombres.
   if (def.id === "stratAxis" && "seuil" in params && def.inputs.every(i =>
-    i.key === "repliConfirme" || resolus[i.key] === i.default)) return nom + suffixeUnite(params);
+    i.key === "repliConfirme" || i.key === "troisClotures" || resolus[i.key] === i.default)) return nom + suffixeUnite(params);
   const parts: string[] = [];
   for (const input of def.inputs) {
     if (!(input.key in params)) continue;

@@ -496,7 +496,7 @@ describe("rampePourTheme", () => {
     }
   });
   it("la rampe des thèmes clairs reste inversée même si le fond est indisponible", () => {
-    for (const th of ["cute", "brume", "latte", "sable"]) {
+    for (const th of ["cute", "brume", "latte", "sable", "papertrade"]) {
       expect(couleurRampeArrets(1, rampePourTheme(th, false))).toEqual(couleurViridis(0)); // max → violet
       expect(couleurRampeArrets(0, rampePourTheme(th, false))).toEqual(couleurViridis(1)); // min → jaune
     }
@@ -524,7 +524,7 @@ describe("teinteEstPourTheme — la teinte EST contraste avec la rampe du thème
   });
   const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
   const blocTheme = (theme: string) => css.split(`:root[data-theme="${theme}"]`)[1]?.split("}")[0] ?? "";
-  it.each(["brume", "latte", "sable"])("%s emploie son ambre sombre pour les estimations", (theme) => {
+  it.each(["brume", "latte", "sable", "papertrade"])("%s emploie son ambre sombre pour les estimations", (theme) => {
     const bloc = blocTheme(theme);
     const ambre = /--ui-amber:\s*(#[\da-f]+)/i.exec(bloc)?.[1] ?? "";
     const fond = /--bg:\s*(#[\da-f]+)/i.exec(bloc)?.[1] ?? "";

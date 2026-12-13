@@ -1150,6 +1150,87 @@
   color-scheme: light;
 }
 
+/* PaperTrade · papier froid, encre marine et bleu cobalt. */
+[data-axiom-swatch="papertrade"],
+:root[data-theme="papertrade"] {
+  --bg: #fbfcff;
+  --surface: #f0f4fa;
+  --border: #cdd7e6;
+  --text: #12213a;
+  --text-dim: #485b76;
+  --up: #007353;
+  --down: #bf204d;
+  --candle-up: #007353;
+  --candle-down: #bf204d;
+  --accent: #184cce;
+  --grid: #e5ebf4;
+  --crosshair: #536682;
+
+  --n-100: #0a1428;
+  --n-200: #12213a;
+  --n-300: #293f5b;
+  --n-400: #405572;
+  --n-500: #50627c;
+  --n-600: #586b84;
+  --n-700: #bfccde;
+  --n-800: #e0e8f4;
+  --n-900: #edf2fa;
+  --n-950: #ffffff;
+
+  --ui-emerald: #184cce;
+  --ui-emerald-hover: #103aa7;
+  --ui-cyan: #005f83;
+  --ui-amber: #884603;
+  --accent-ink: #ffffff;
+  --ring: #184cce;
+
+  --serie-1: #0054c8;
+  --serie-2: #531e03;
+  --serie-3: #7234c5;
+  --serie-4: #07183d;
+  --serie-5: #420978;
+  --serie-6: #201805;
+
+  --font-display: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --atmos: none;
+  --accent-glow: none;
+  --wordmark-shadow: none;
+
+  /* Triplets RVB Tailwind, synchronisés avec les couleurs du graphique. */
+  --bg-rgb: 251 252 255;
+  --surface-rgb: 240 244 250;
+  --border-rgb: 205 215 230;
+  --text-rgb: 18 33 58;
+  --text-dim-rgb: 72 91 118;
+  --up-rgb: 0 115 83;
+  --down-rgb: 191 32 77;
+  --accent-rgb: 24 76 206;
+  --grid-rgb: 229 235 244;
+  --crosshair-rgb: 83 102 130;
+  --accent-ink-rgb: 255 255 255;
+  --serie-1-rgb: 0 84 200;
+  --serie-2-rgb: 83 30 3;
+  --serie-3-rgb: 114 52 197;
+  --serie-4-rgb: 7 24 61;
+  --serie-5-rgb: 66 9 120;
+  --serie-6-rgb: 32 24 5;
+  --n-100-rgb: 10 20 40;
+  --n-200-rgb: 18 33 58;
+  --n-300-rgb: 41 63 91;
+  --n-400-rgb: 64 85 114;
+  --n-500-rgb: 80 98 124;
+  --n-600-rgb: 88 107 132;
+  --n-700-rgb: 191 204 222;
+  --n-800-rgb: 224 232 244;
+  --n-900-rgb: 237 242 250;
+  --n-950-rgb: 255 255 255;
+  --ui-emerald-rgb: 24 76 206;
+  --ui-emerald-hover-rgb: 16 58 167;
+  --ui-cyan-rgb: 0 95 131;
+  --ui-amber-rgb: 136 70 3;
+  color-scheme: light;
+}
+
 /* Contraste · noir profond, hausse bleue et baisse orange. */
 [data-axiom-swatch="contraste"],
 :root[data-theme="contraste"] {

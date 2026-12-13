@@ -65,6 +65,8 @@ export const DEFS_EXCLUES_UNITE: ReadonlySet<string> = new Set([
   "vwapBands",
   "narrowRange",
   "rollingDrawdown",
+  "timeUnderWater",
+  "martinRatio",
   "downsideVariance",
   "returnAutocorrelation",
 ]);

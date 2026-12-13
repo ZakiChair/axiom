@@ -42,6 +42,25 @@ test("les trois préréglages créent une vraie pane calculée et leur annulatio
   await expect.poll(async () => (await lireInstances(page)).map((i) => i.defId)).toEqual(["ema", "rsi"]);
 });
 
+test("les deux analyses de repli se trouvent par alias et tracent les résultats sur le graphique", async ({ page }) => {
+  // La dernière minute de la fixture a ouvert à 12 h UTC et doit être clôturée.
+  await page.clock.setFixedTime(Date.UTC(2026, 8, 28, 12, 1));
+  await preparerPrereglages(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Indicateurs/ }).click();
+  for (const [alias, nom, id, sortie] of [
+    ["Time Under Water", "Durée sous le sommet (barres)", "timeUnderWater", "bars"],
+    ["Ulcer Performance Index", "Ratio de Martin (UPI)", "martinRatio", "ratio"],
+  ] as const) {
+    await page.getByPlaceholder(/Rechercher… \(CVD/).fill(alias);
+    await page.getByRole("button", { name: `Ajouter ${nom}`, exact: true }).click();
+    await expect.poll(async () => {
+      const pane = await lirePaneAnalyse(page, id);
+      return Boolean(pane?.canvas && pane.hauteur > 0 && Number.isFinite(pane.dernier?.[sortie]));
+    }).toBe(true);
+  }
+});
+
 test("un préréglage persiste sans modifier les jeux personnels ni dupliquer une configuration au rechargement", async ({ page }) => {
   await preparerPrereglages(page);
   await page.goto("/");

@@ -111,3 +111,43 @@ test("l’étoile garde la source d’un autre groupe et distingue USDT d’USDC
   });
   expect(liste).toEqual({ symbole: ["XRPUSDT"], source: "mexc" });
 });
+
+test("le radar mesure la liste à la demande et ouvre la paire à l’échelle choisie", async ({ page }) => {
+  const instant = Date.UTC(2026, 8, 12, 9, 10);
+  await page.clock.setFixedTime(instant);
+  await ouvrir(page);
+  let lectures = 0;
+  await page.route("**/api.binance.com/api/v3/klines*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const durees = new Map([["15m", 900_000], ["1h", 3_600_000], ["4h", 14_400_000], ["1d", 86_400_000]]);
+    const pas = durees.get(params.get("interval") ?? "");
+    if (!pas || params.get("limit") !== "201") return route.fallback();
+    lectures++;
+    const fin = Math.floor(instant / pas) * pas;
+    const json = Array.from({ length: 201 }, (_, i) => {
+      const t = fin - (200 - i) * pas;
+      const cours = String(100 + i);
+      return [t, cours, cours, cours, cours, "10", t + pas - 1];
+    });
+    return route.fulfill({ json });
+  });
+  await page.getByRole("button", { name: "Radar", exact: true }).click();
+  const radar = page.getByRole("region", { name: "Radar de marché" });
+  const bouton = (name: string) => radar.getByRole("button", { name, exact: true });
+  const cellule = bouton("Ouvrir ETHUSDT en 4h");
+  await expect(cellule).toBeDisabled();
+  expect(lectures).toBe(0);
+  await bouton("Lancer le radar").click();
+  await expect(radar.getByRole("status")).toContainText("12 / 12 mesurées");
+  await expect(cellule).toContainText("▲");
+  await bouton("RSI").click();
+  await expect(cellule).toContainText("100.0");
+  await bouton("Volume relatif").click();
+  await expect(cellule).toContainText("1.00×");
+  expect(lectures).toBe(12);
+  await cellule.click();
+  await expect(radar).toBeHidden();
+  const bandeau = page.locator("[data-chart-banner]").first();
+  await expect(bandeau).toContainText("ETHUSDT");
+  await expect(bandeau).toContainText("4h");
+});

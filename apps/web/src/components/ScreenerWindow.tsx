@@ -42,6 +42,7 @@ import {
 } from "../data/screenerRegles";
 import { refSymbolStore } from "../store/refSymbol";
 import { LigneCondition } from "./ScreenerWindowConditions";
+import { RadarMarche } from "./RadarMarche";
 import { ScreenerMarche } from "./ScreenerMarche";
 import {
   ouvrirSetupDansChart,
@@ -657,15 +658,18 @@ export function ScreenerWindow() {
             ? "Setups par confluence · perp Binance"
             : vue === "nouveaux"
               ? "Nouveaux contrats on-chain · évaluation potentiel (Revenus, Tokenomics, TVL, Sécurité)"
-              : "Binance spot USDT/USDC · funding perp"
+              : vue === "radar"
+                ? "Radar multi-actifs · Binance spot USDT/USDC"
+                : "Binance spot USDT/USDC · funding perp"
         }
       />
 
-      {/* Bascule Filtres / Signaux / Nouveaux tokens — l'état vit dans signauxStore (la commande SIG le force). */}
+      {/* Bascule Filtres / Radar / Signaux / Nouveaux tokens — l'état vit dans signauxStore (la commande SIG le force). */}
       <div className="eqs-vues px-4 pt-3">
         <Segmente
           options={[
             { id: "filtres", label: "Filtres" },
+            { id: "radar", label: "Radar" },
             { id: "signaux", label: "Signaux" },
             { id: "nouveaux", label: "Nouveaux tokens", title: "Nouveaux tokens & contrats" },
           ] as const}
@@ -676,7 +680,7 @@ export function ScreenerWindow() {
 
       {vue === "filtres" && <ScreenerMarche />}
 
-      {vue !== "nouveaux" && (
+      {(vue === "filtres" || vue === "signaux") && (
         <div className="px-4 pt-3">
           <div className="overflow-hidden rounded-md border border-border">
             <PanneauDiagnosticMicrostructure />
@@ -684,7 +688,9 @@ export function ScreenerWindow() {
         </div>
       )}
 
-      {vue === "nouveaux" ? (
+      {vue === "radar" ? (
+        <RadarMarche resultats={triees} />
+      ) : vue === "nouveaux" ? (
         <NouveauxTokensPanel />
       ) : vue === "signaux" ? (
         <VueSignaux />

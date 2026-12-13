@@ -17,8 +17,8 @@ const VALID_CATEGORIES = new Set<IndicatorCategory>([
 ]);
 
 describe("registry", () => {
-  it("câble exactement 221 indicateurs", () => {
-    expect(INDICATORS.length).toBe(221);
+  it("câble exactement 223 indicateurs", () => {
+    expect(INDICATORS.length).toBe(223);
   });
 
   it("câble la prime de vol sur la seule série DVOL quotidienne", () => {
@@ -28,8 +28,8 @@ describe("registry", () => {
     expect(def?.outputs.map((o) => o.key)).toEqual(["dvol", "vrp", "percentile"]);
   });
 
-  it("rend les trois nouvelles analyses disponibles sans série auxiliaire", () => {
-    for (const id of ["narrowRange", "returnAutocorrelation", "rollingDrawdown"]) {
+  it("rend les analyses de prix disponibles sans série auxiliaire", () => {
+    for (const id of ["narrowRange", "returnAutocorrelation", "rollingDrawdown", "timeUnderWater", "martinRatio"]) {
       const def = getIndicator(id);
       expect(def, id).toBeDefined();
       expect(def?.pane).toBe("separate");

@@ -85,6 +85,7 @@ import {
   TuileStat,
 } from "./ui";
 import { TableTriable, trierLignes, type ColonneTable, type TriTable } from "./TableTriable";
+import { RAISON_LABEL, TradeAnalytics } from "./TradeAnalytics";
 import { risqueStore } from "../store/risque";
 import { backtestHistoryStore } from "../store/backtestHistory";
 
@@ -794,13 +795,6 @@ function MonteCarloSection({ resultat, busy }: { resultat: ResultatBacktest; bus
 }
 
 // ─────────────────────────── Table des trades ───────────────────────────
-
-const RAISON_LABEL: Record<TradeResultat["raison"], string> = {
-  regle: "règle",
-  stop: "stop",
-  target: "objectif",
-  "fin-donnees": "fin",
-};
 
 function ExcursionPct({ valeur, sens, partielle }: { valeur: number; sens: "mae" | "mfe"; partielle: boolean }) {
   return <span
@@ -1554,6 +1548,7 @@ export function BacktestWindow() {
             <EquityCanvas resultat={resultat} frontiere={partage?.frontiere ?? null} />
             {partage !== null && <WalkForwardSection partage={partage} />}
             <MonteCarloSection resultat={resultat} busy={busy} />
+            <TradeAnalytics trades={resultat.trades} />
             <TradesTable trades={resultat.trades} symbol={configRunResultat?.symbol ?? symbol} tf={configRunResultat?.tf ?? tf} />
           </div>
         )}

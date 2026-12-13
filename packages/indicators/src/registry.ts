@@ -84,6 +84,8 @@ import { atr } from "./volatility/atr";
 import { atrRegime } from "./volatility/atrRegime";
 import { narrowRange } from "./volatility/narrowRange";
 import { rollingDrawdown } from "./volatility/rollingDrawdown";
+import { timeUnderWater } from "./volatility/timeUnderWater";
+import { martinRatio } from "./volatility/martinRatio";
 import { returnAutocorrelation } from "./statistical/returnAutocorrelation";
 import { bbBandwidth } from "./volatility/bbBandwidth";
 import { bbPercentB } from "./volatility/bbPercentB";
@@ -336,6 +338,8 @@ export const INDICATORS: IndicatorDef[] = [
   atrRegime,
   narrowRange,
   rollingDrawdown,
+  timeUnderWater,
+  martinRatio,
   bbBandwidth,
   bbPercentB,
   bollinger,

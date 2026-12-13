@@ -4712,7 +4712,7 @@ Elles conservent les fournisseurs, les types partagés et le moteur de simulatio
   explicites peuvent conserver des adresses publiques, les états observés et
   les exécutions confirmées dans SQLite. Aucune purge à l’arrêt. La base et
   les fichiers individuels restent hors dépôt.
-- Le site sans service local peut lire les agrégats quotidiens anonymisés
+- Le site sans service local peut lire les agrégats anonymisés par jour et par prix
   préparés hors ligne à partir de [Reservoir](https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir)
   de [Hydromancer](https://hydromancer.xyz), sous
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Seuls ces
@@ -4721,3 +4721,9 @@ Elles conservent les fournisseurs, les types partagés et le moteur de simulatio
   identifiant d’exécution. Les seuils des positions restent séparés des
   montants exécutés. Les relevés successifs d’un même compte ne s’additionnent
   pas. La couverture et la précision temporelle dépendent de chaque source.
+- Le profil des liquidations exécutées porte sur la totalité du filtre de
+  FUT. Il groupe les prix d’exécution par tranches communes aux deux sens,
+  conserve le montant, l’effectif et les extrêmes observés de chaque côté.
+  Le profil des seuils ouverts utilise uniquement les relevés de positions.
+  La projection sur les bougies est facultative, limitée au marché compatible,
+  sans persistance d’adresse et sans modification du domaine des prix.

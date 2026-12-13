@@ -201,31 +201,33 @@ function couvertureApi(d: Database, depuis: number, jusqua: number, adresse?: st
 
 type Niveaux = ArchivePositionsHl["niveaux"];
 
-/** Une classe logarithmique ne mélange jamais les deux sens. Les bornes
- * sont les prix réellement observés, le centre est pondéré par le notionnel. */
+/** Quantiles des prix distincts par sens. Les deux extrêmes sont isolés
+ * pour qu'un seuil très éloigné ne déplace aucun autre groupe. Le centre
+ * de chaque groupe est pondéré par le notionnel, les bornes sont observées. */
 function regrouperNiveaux(lignes: Niveaux): Niveaux {
   if (lignes.length <= 500) return lignes;
   const resultat: Niveaux = [];
   for (const sens of ["long", "short"] as const) {
     // La requête SQL est ordonnée par prix, y compris après ce filtrage.
     const niveaux = lignes.filter(n => n.sens === sens);
-    if (!niveaux.length) continue;
-    const min = Math.log(niveaux[0]!.prix);
-    const amplitude = Math.log(niveaux[niveaux.length - 1]!.prix) - min;
-    const classes = new Map<number, Required<Niveaux[number]>>();
-    for (const n of niveaux) {
-      const i = amplitude > 0 ? Math.min(249, Math.floor(250 * (Math.log(n.prix) - min) / amplitude)) : 0;
-      const c = classes.get(i);
-      if (!c) {
-        classes.set(i, { ...n, prixMin: n.prix, prixMax: n.prix });
-        continue;
-      }
-      c.prixMax = n.prix;
-      c.nombre += n.nombre;
-      c.usd += n.usd;
-      if (c.usd > 0) c.prix += (n.prix - c.prix) * (n.usd / c.usd);
+    if (niveaux.length <= 250) {
+      resultat.push(...niveaux);
+      continue;
     }
-    resultat.push(...classes.values());
+    let debut = 0;
+    for (let i = 0; i < 250; i++) {
+      const fin = i === 249 ? niveaux.length : 1 + Math.floor(i * (niveaux.length - 2) / 248);
+      const premier = niveaux[debut]!;
+      const c = { ...premier, prixMin: premier.prix, prixMax: niveaux[fin - 1]!.prix };
+      for (let j = debut + 1; j < fin; j++) {
+        const n = niveaux[j]!;
+        c.nombre += n.nombre;
+        c.usd += n.usd;
+        if (c.usd > 0) c.prix += (n.prix - c.prix) * (n.usd / c.usd);
+      }
+      resultat.push(c);
+      debut = fin;
+    }
   }
   return resultat;
 }

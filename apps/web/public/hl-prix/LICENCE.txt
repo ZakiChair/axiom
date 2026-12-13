@@ -1,0 +1,12 @@
+Hydromancer. Reservoir: Hyperliquid historical market data.
+https://hydromancer.xyz
+https://docs.hydromancer.xyz/reservoir
+https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir/tree/6b40203b4363771c26d4b1ecfda7dca92263e3d4
+Licence Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+AXIOM a regroupé les exécutions de liquidation du 28 juillet 2025 au
+17 novembre 2026 inclus par marché, tranche de prix d’exécution et sens
+de la position liquidée. Chaque groupe donne les prix minimum et maximum,
+la moyenne pondérée par le montant en dollars, le total en dollars et le
+nombre d’exécutions. Aucun identifiant de compte ou de transaction inclus.

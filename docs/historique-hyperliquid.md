@@ -23,11 +23,43 @@ import, puis **Archives locales** pour retrouver le détail.
   seuil communiqué par la place peut évoluer avec la marge, le financement
   ou les autres positions du compte. Les prix absents ou nuls sont exclus
   de la répartition. Les positions correspondantes restent dans le total.
-  Les niveaux proches peuvent être regroupés sur une échelle logarithmique.
-  La liste conserve les prix individuels.
+  Pour les grandes sélections, les seuils sont regroupés par rang de prix
+  pour chaque sens. Un seuil très éloigné influe ainsi moins sur la
+  précision près du cours. La liste conserve les prix individuels.
 - Un relevé de positions et une liquidation exécutée décrivent deux faits
   différents. La fermeture volontaire, la disparition d’une ligne et le
   franchissement d’un seuil ne suffisent jamais à établir une liquidation.
+
+## Lire les montants par prix
+
+Ouvre **Liquidations → Par prix** ou utilise le lien `/?vue=prix-hl`.
+Le raccourci affiche le profil sur les bougies journalières de BTC sans
+changer la configuration enregistrée du terminal.
+
+- **Longs** correspond à la liquidation d’une position acheteuse et
+  **Shorts** à celle d’une position vendeuse. Deux sens peuvent coexister
+  au même prix. Le profil conserve leurs montants et leurs effectifs séparés.
+- Le calcul se fait au prix réellement exécuté sur l’intégralité de la
+  sélection. Jusqu’à 160 prix distincts, chaque prix est conservé. Au-delà,
+  160 tranches de même largeur logarithmique couvrent les prix observés.
+  Les bornes indiquent les extrêmes observés, la moyenne est pondérée par le
+  montant en dollars de chaque exécution.
+- Avec le service local, la période UTC, le sens et le compte filtrent le
+  calcul. L’archive publique fournit le profil de la période complète
+  et permet d’isoler un sens. Les données détaillées restent en local.
+- Le profil superposé aux bougies correspond à la sélection de FUT.
+  Choisis **Afficher sur le graphique**, puis **Voir le graphique** pour
+  réduire la fenêtre. Les deux couleurs d’une barre indiquent les montants
+  liquidés de chaque côté. Survole ou touche un niveau pour lire ses prix
+  et ses montants. Si plusieurs tranches se chevauchent à l’écran, la barre
+  les rassemble et la légende indique leur étendue.
+  Déplacer le graphique ou changer l’unité de temps permet d’examiner les
+  niveaux sur une autre échelle. Si les niveaux sont hors champ, élargis
+  la période visible. Sur un graphique au comptant, le cours de la place
+  affichée peut différer du prix d’exécution du perpétuel Hyperliquid.
+- Le profil de **Positions** montre les seuils susceptibles de déclencher
+  une liquidation. Il remplace le profil des exécutions sur le graphique.
+  Le changement de marché retire la projection.
 
 ## Étendue de l’historique
 
@@ -46,7 +78,8 @@ La date d’un instantané provient du fichier, sans heure exacte. Il est
 impossible de déduire tous les mouvements intervenus entre deux dates.
 Les totaux quotidiens du site sont arrondis au centime par marché et par
 sens. Le site télécharge uniquement le groupe d’actifs nécessaire. Les
-fichiers publiés dans `apps/web/public/hl-reservoir` excluent les adresses.
+fichiers publiés dans `apps/web/public/hl-reservoir` et
+`apps/web/public/hl-prix` excluent les adresses.
 
 ## Collecte sur cette machine
 
@@ -140,7 +173,7 @@ exécutions identifiant explicitement le compte liquidé sont retenues. Les
 imports sont rejouables. En cas de recouvrement, la première exécution
 enregistrée pour un même marché, temps et identifiant est conservée.
 
-## Régénérer la version quotidienne
+## Régénérer les séries quotidiennes et les profils de prix
 
 Utilise une base vierge dédiée pour empêcher qu’une exécution déjà collectée
 en direct masque son homologue Reservoir. Aucun autre flux ne doit entrer
@@ -149,10 +182,12 @@ dans cette base. Vérifie les nombres ci-dessus avant de publier les fichiers.
 ```bash
 base=$(mktemp -d)/reservoir.db
 bun scripts/importer-hl.ts --reservoir --db "$base" < "$dossier/evenements.ndjson" &&
-  bun scripts/exporter-hl-public.ts --db "$base"
+  bun scripts/exporter-hl-public.ts --db "$base" &&
+  bun scripts/exporter-hl-prix.ts --db "$base"
 ```
 
-L’export comporte 57 723 combinaisons marché et jour. Chaque ligne donne le
+L’export quotidien comporte 57 723 combinaisons marché et jour. Chaque ligne donne le
 début du jour UTC en millisecondes Unix, les montants longs et shorts en USD
 puis les deux nombres d’exécutions dans le même ordre. Conserve le fichier
-`LICENCE.txt` avec les données.
+`LICENCE.txt` avec les données. L’export par prix contient 88 569 groupes
+définis par le marché, la tranche de prix et le sens liquidé.

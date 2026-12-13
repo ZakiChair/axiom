@@ -74,6 +74,7 @@ export async function bouchonnerArchiveHl(page: Page) {
     const limite = nombre("limite"), offset = nombre("offset");
     const compris = depuis <= derniere && derniere <= jusqua && url.searchParams.get("sens") !== "short";
     const total = compris ? 26 : 0;
+    const position = url.searchParams.get("sens") !== "short";
     const compte = { adresse: adresseA, sens: "long", quantite: 0.5, usd: 25000, source: "reservoir" };
     const liquidations = Array.from({ length: total }, (_, tid) => ({
       ...compte, coin, tid, temps: derniere, prix: 50000, mark: 50001, methode: "market",
@@ -84,9 +85,9 @@ export async function bouchonnerArchiveHl(page: Page) {
       barres: compris ? [{ ts: Math.floor(derniere / pas) * pas, nbLong: total, nbShort: 0, longUsd: 25000 * total, shortUsd: 0 }] : [],
       positions: {
         actif, source: "reservoir", jour: premiere, jours: [premiere], connues: 1, lues: 1, erreurs: 0,
-        premiere, derniere: premiere, nbLong: 1, nbShort: 0, longUsd: 25000, shortUsd: 0, sansSeuil: 0,
-        nbNiveaux: 1, niveaux: [{ prix: 42123, sens: "long", nombre: 1, usd: 25000 }],
-        positions: [{ ...compte, ts: premiere, entree: 55555, seuil: 42123, levier: 5, pnl: null }],
+        premiere, derniere: premiere, nbLong: position ? 1 : 0, nbShort: 0, longUsd: position ? 25000 : 0, shortUsd: 0, sansSeuil: 0,
+        nbNiveaux: position ? 1 : 0, niveaux: position ? [{ prix: 42123, sens: "long", nombre: 1, usd: 25000 }] : [],
+        positions: position ? [{ ...compte, ts: premiere, entree: 55555, seuil: 42123, levier: 5, pnl: null }] : [],
       },
     } });
   });

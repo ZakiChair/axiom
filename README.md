@@ -243,7 +243,14 @@ sens. Sélectionne une colonne pour examiner l’intervalle. Les barres mesurent
 le montant exécuté en dollars. Une même liquidation peut produire plusieurs
 exécutions. Un intervalle sans données peut correspondre à une lacune.
 
-La version web embarque les totaux journaliers de 468 marchés du 28 juillet
+**Liquidations → Par prix** regroupe les exécutions selon leur prix.
+Chaque tranche permet de comparer les longs et les shorts en dollars.
+Le lien `/?vue=prix-hl` ouvre directement les bougies journalières de BTC
+avec le profil Hyperliquid. Dans **Positions**, tu peux aussi afficher les
+seuils des positions ouvertes sur le graphique principal.
+
+La version web embarque les totaux journaliers et les profils de prix
+de 468 marchés du 28 juillet
 2025 au 17 novembre 2026, calculés à partir de
 [Reservoir](https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir)
 par [Hydromancer](https://hydromancer.xyz), sous
@@ -254,7 +261,8 @@ Avec **axiomd**, l’historique interroge la base de cette machine. Après
 pour retrouver le prix, le montant et l’heure de chaque exécution, ou
 **Positions** pour comparer les seuils des longs et des shorts à une date
 donnée. Clique sur une adresse pour isoler ce compte. **Archive publique**
-donne accès aux totaux quotidiens même si la base locale est encore vide.
+donne accès aux totaux quotidiens et au profil de prix de toute la période
+même si la base locale est encore vide.
 
 **Activer la collecte** enregistre les nouvelles observations localement,
 même après fermeture du navigateur tant que le service fonctionne. Le suivi

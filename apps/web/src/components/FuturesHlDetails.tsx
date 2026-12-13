@@ -91,7 +91,7 @@ function Seuils({ positions: p }: { positions: ArchivePositionsHl }) {
   return (
     <>
       {p.niveaux.length > 0 ? (
-        <FuturesHlCourbe prix colonnes={colonnesPrix(p.niveaux)} detail={choisir} />
+        <FuturesHlCourbe axe="seuils" colonnes={colonnesPrix(p.niveaux)} detail={choisir} suivre={selection ? choisir : undefined} />
       ) : <Vide>Aucun seuil fourni pour les positions observées.</Vide>}
       {selection && (
         <>

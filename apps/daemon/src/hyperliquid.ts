@@ -10,7 +10,7 @@
  * Deux amonts, deux cadences :
  *  - Pool d'adresses : GET stats-data.hyperliquid.xyz/Mainnet/leaderboard (≈ 39 Mo,
  *    ≈ 31 s mesurées le 2026-09-25 sur la liaison du poste). Téléchargé AU PLUS 1×/6 h,
- *    PARESSEUSEMENT (au premier besoin, jamais au boot du daemon). Pool cible de
+ *    à la demande de LIQHL ou par le collecteur optionnel d'historique. Pool cible de
  *    TAILLE_POOL (~1 500) adresses : top N_VALEUR_POOL (500) par accountValue, complété
  *    par le classement volume hebdomadaire (cf. extrairePool), persisté dans la table
  *    `kv` (namespace « hl », clé « pool ») AVEC ses paramètres : un pool construit avec
@@ -51,8 +51,9 @@
  * liquidationPx non-null, fini, > 0, et positionValue ≥ 1000 $.
  *
  * INVARIANT (BUILD-CONTRACT) : stockage/service à froid — jamais sur le chemin
- * chaud du renderer. Aucune boucle sauf le collecteur opt-in de hlLiqHeat.ts
- * (drapeau KV `hl/heat`) ; tout le reste est déclenché par la requête.
+ * chaud du renderer. Les deux collecteurs opt-in de hlLiqHeat.ts et
+ * hlPositionsArchive.ts (drapeaux KV `hl/heat` et `hl/historique`) partagent
+ * les lectures de comptes. Le reste est déclenché par la requête.
  *
  * CODE PARTAGÉ (extension du 25 septembre, mode navigateur sur Vercel) : types, constantes
  * de pool/cadence, extraction du pool, téléchargement borné du leaderboard, parsing des
@@ -64,6 +65,9 @@
 import { Database } from "bun:sqlite";
 import { entetesCors } from "./cors";
 import { getDb } from "./db";
+import {
+  archiverEtatHl, enregistrerClassementHl, lireDrapeauHistorique, suspendreRotationHl,
+} from "./hlPositionsArchiveBase";
 import { traiterHlHeat } from "./hlLiqHeat";
 import type { Routeur } from "./router";
 import {
@@ -229,20 +233,39 @@ function ecrirePool(d: Database, adresses: readonly string[], ts: number): void 
  * fraîchement téléchargé est quand même rendu (≈ 39 Mo / ≈ 31 s jamais jetés : sans
  * pool persisté, ce serait sinon un échec total retenu).
  */
-export async function chargerPool(
+const chargements = new WeakMap<Database, Promise<string[]>>();
+
+export function chargerPool(
   d: Database,
   fetchImpl: typeof fetch = fetch,
   now: number = Date.now(),
+  forcerClassement = false,
+): Promise<string[]> {
+  const enCours = chargements.get(d);
+  if (enCours) return enCours;
+  const chargement = lireOuChargerPool(d, fetchImpl, now, forcerClassement).finally(() => chargements.delete(d));
+  chargements.set(d, chargement);
+  return chargement;
+}
+
+async function lireOuChargerPool(
+  d: Database, fetchImpl: typeof fetch, now: number, forcerClassement: boolean,
 ): Promise<string[]> {
   assurerTableKv(d);
   const persiste = lirePool(d);
-  if (persiste !== null && poolEstFrais(persiste, now)) return persiste.adresses;
+  if (!forcerClassement && persiste !== null && poolEstFrais(persiste, now)) return persiste.adresses;
   let adresses: string[];
   try {
     // Réponse vide/inattendue → rejet : ne JAMAIS écraser un bon pool persisté.
     adresses = await telechargerPool(fetchImpl, {
       entetes: ENTETES_DAEMON,
       signal: AbortSignal.timeout(TIMEOUT_LEADERBOARD_MS),
+      surClassement: donnees => {
+        if (lireDrapeauHistorique(d)) {
+          try { enregistrerClassementHl(d, donnees, now); }
+          catch { console.warn("[axiomd] classement HL non archivé"); }
+        }
+      },
     });
   } catch {
     return persiste?.adresses ?? [];
@@ -280,6 +303,11 @@ export function construireInstantane(
 let cacheInstantane: InstantaneHL | null = null;
 /** Acquisition neuve mutualisée ; JAMAIS un repli vers le cache destiné à l'UI. */
 let instantaneEnVol: Promise<InstantaneHL | null> | null = null;
+
+/** Priorité au scan manuel ou à la heatmap sur la rotation de toutes les adresses. */
+export function scanHlEnCours(): boolean {
+  return instantaneEnVol !== null;
+}
 /**
  * Génération du cache : une construction lancée AVANT reinitialiserHl (tests) n'écrit
  * pas le cache à sa fin — une lecture servie « en arrière-plan » ne pollue pas la suite.
@@ -364,7 +392,18 @@ export function obtenirInstantane(
   const p: Promise<InstantaneHL | null> = (async (): Promise<InstantaneHL | null> => {
     const debutEssai = horloge.now(); // horloge (réelle en service) : durée de l'essai, cf. dureeS du scan
     const adresses = await chargerPool(d, fetchImpl, now);
-    const inst = adresses.length === 0 ? null : await construireInstantane(adresses, fetchImpl, now, options);
+    const inst = adresses.length === 0 ? null : await construireInstantane(adresses, fetchImpl, now, {
+      surEtat: (adresse, etat) => {
+        if (lireDrapeauHistorique(d)) {
+          // Une difficulté de conservation ne doit pas interrompre la heatmap.
+          try { archiverEtatHl(d, adresse, etat, horloge.now()); } catch { /* à relire lors de la rotation */ }
+        }
+      },
+      surQuota: attente => {
+        if (lireDrapeauHistorique(d)) suspendreRotationHl(d, attente, horloge.now());
+      },
+      ...options,
+    });
     // Échec amont TOTAL (aucun pool, ou 0 adresse scannée) : aucune observation neuve.
     // Le repli UI est appliqué APRÈS cette promesse partagée, sinon un collecteur qui la
     // rejoint recevrait l'ancien cache comme s'il venait d'être acquis. L'échec est

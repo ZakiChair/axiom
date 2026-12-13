@@ -41,6 +41,7 @@ import type { Database } from "bun:sqlite";
 import type { AlertDef } from "@axiom/alerts";
 import { creerReveilEcheance, lireDefsKv, symbolesLiqCascadeActifs } from "./alerts";
 import { getDb } from "./db";
+import { creerFluxArchiveHl } from "./hlArchiveFlux";
 import {
   creerFeedLiquidationsHl,
   reinitialiserSanteHl,
@@ -543,7 +544,11 @@ export function demarrerBoucleLiquidations(): () => void {
   sante.demarreTs = Date.now(); // borne basse du « muet depuis X » côté interface
   const feed = creerFeedLiquidations(); // Bybit
   const feedOkx = creerFeedLiquidationsOkx(); // OKX (2e connexion indépendante)
-  const feedHl = creerFeedLiquidationsHl(); // Hyperliquid (3e, source partielle makers+vault)
+  const archive = creerFluxArchiveHl(getDb());
+  const vidage = setInterval(archive.viderAdresses, 30_000);
+  let actif = true;
+  let suivis: string[] = [];
+  const feedHl = creerFeedLiquidationsHl({ archive }); // Hyperliquid (3e, source partielle makers+vault)
 
   const rafraichir = (): void => {
     try {
@@ -552,7 +557,12 @@ export function demarrerBoucleLiquidations(): () => void {
       feed.setSymboles(symboles);
       feedOkx.setSymboles(symboles);
       feedOkx.retenterCtVal?.(); // ≤60 s entre deux tentatives sur un ctVal manquant
-      feedHl.setSymboles(symboles);
+      suivis = symboles;
+      // Le suivi LIQ ne dépend pas de la disponibilité du catalogue.
+      feedHl.setSymboles(symboles, archive.marches());
+      void archive.actualiser().then(() => {
+        if (actif) feedHl.setSymboles(suivis, archive.marches());
+      }).catch(e => console.error("[axiomd] Suivi des marchés HL indisponible", e));
     } catch (err) {
       console.error("[axiomd] rafraîchissement des symboles liquidations échoué :", err);
     }
@@ -578,6 +588,9 @@ export function demarrerBoucleLiquidations(): () => void {
     clearInterval(minuteurPurge);
     feed.arreter();
     feedOkx.arreter();
+    actif = false;
+    clearInterval(vidage);
+    archive.arreter();
     feedHl.arreter();
   };
 }

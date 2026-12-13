@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bouchonnerReseau } from "./helpers/reseau-bouchonne";
-import { adresseA, bouchonnerHyperliquid } from "./helpers/futures-hl";
+import { adresseA, bouchonnerArchiveHl, bouchonnerHyperliquid } from "./helpers/futures-hl";
 
 test.beforeEach(async ({ page }) => {
   await bouchonnerReseau(page);
@@ -97,6 +97,15 @@ test.describe("téléphone", () => {
     await panneau.getByRole("button", { name: /^Exécutions/ }).tap();
     await expect(panneau).toContainText("Fermeture");
     expect(await deborde()).toBe(false);
+    await page.route("**/hl-reservoir/index.json", r => r.fulfill({ path: "public/hl-reservoir/index.json" }));
+    await page.route("**/hl-reservoir/b.json", r => r.fulfill({ path: "public/hl-reservoir/b.json" }));
+    await panneau.getByRole("button", { name: "Historique HL" }).tap();
+    const serie = panneau.locator(".fut-serie");
+    const trace = serie.getByRole("slider");
+    await expect(trace).toBeVisible();
+    await trace.tap({ position: { x: 1, y: 7 } });
+    await expect(trace).toHaveAttribute("aria-valuenow", "1");
+    expect(await deborde()).toBe(false);
   });
 });
 
@@ -144,4 +153,71 @@ test("l’historique est paginé et le filtre de sens s’applique à toutes les
   await panneau.getByRole("button", { name: "Longs" }).click();
   await expect(liste).toHaveCount(25);
   await expect(panneau).not.toContainText("91,234.00");
+});
+
+test("sans daemon, les agrégats publics et les exécutions du relevé direct restent séparés", async ({ page }) => {
+  const debut = Date.UTC(2026, 0, 1);
+  const jour = 86_400_000;
+  await page.route("**/hl-reservoir/index.json", r => r.fulfill({ json: { actifs: ["BTC", "xyz:NVDA"], debut, fin: debut + 10 * jour - 1 } }));
+  await page.route("**/hl-reservoir/b.json", r => r.fulfill({ json: { BTC: [[debut, 1550, 300, 3, 1]] } }));
+  await page.route("**/hl-reservoir/x.json", r => r.fulfill({ json: { "xyz:NVDA": [[debut + jour, 0, 70, 0, 4]] } }));
+  const panneau = await commande(page, "FUT");
+  await expect(panneau).toContainText("81,103.20");
+  await panneau.getByRole("button", { name: "Historique HL" }).click();
+  const archive = panneau.getByRole("region", { name: "Archives Hyperliquid" });
+  await expect(archive).toContainText("Hydromancer Reservoir");
+  await expect(archive).toContainText("$1.55K");
+  await expect(archive.getByRole("slider")).toHaveCount(2);
+  await expect(archive.getByRole("button", { name: "Activer la collecte" })).toHaveCount(0);
+  await archive.getByLabel("Actif des archives").selectOption("xyz:NVDA");
+  await expect(archive).toContainText("$70.00");
+  await expect(archive).not.toContainText("$1.55K");
+  await expect(archive.getByRole("slider")).toHaveCount(1);
+});
+
+test("malgré une panne du direct, lecture locale, détail, pagination, compte, positions et collecte", async ({ page }) => {
+  await bouchonnerArchiveHl(page);
+  await page.reload();
+  await expect(page.locator(".axiom-toolbar")).toBeVisible();
+  const panneau = await commande(page, "FUT");
+  await expect(panneau).toContainText("HTTP 503");
+  await panneau.getByRole("button", { name: "Historique HL" }).click();
+  const archive = panneau.getByRole("region", { name: "Archives Hyperliquid" });
+  const lignes = archive.getByLabel("Exécutions archivées").locator("li");
+  await expect(lignes).toHaveCount(25);
+  await expect(lignes.first()).toContainText("00:00:00.123");
+  await expect(lignes.first()).toContainText("$50,000.00");
+  await archive.getByRole("button", { name: "Suivant" }).click();
+  await expect(lignes).toHaveCount(1);
+  await archive.getByRole("button", { name: "Détail" }).click();
+  await expect(lignes).toHaveCount(25);
+  await expect(archive.getByRole("button", { name: "Dézoomer" })).toBeVisible();
+  const requete = page.waitForRequest(r => new URL(r.url()).searchParams.get("adresse") === adresseA);
+  await lignes.first().getByRole("button").click();
+  await requete;
+  await archive.getByRole("button", { name: "Positions", exact: true }).click();
+  await expect(archive).toContainText("heure inconnue");
+  await expect(archive.getByLabel("Positions archivées")).toContainText("$42,123.00");
+  await expect(archive.getByRole("slider", { name: "Répartition des seuils par prix" })).toBeVisible();
+  await expect(archive.getByLabel("Exécutions archivées")).toHaveCount(0);
+  await archive.getByRole("button", { name: "Activer la collecte" }).click();
+  await expect(archive).toContainText("Collecte locale · activée");
+  await archive.getByRole("button", { name: "Arrêter la collecte" }).click();
+  await expect(archive).toContainText("Collecte locale · arrêtée");
+});
+
+test("le lien direct ouvre l’historique sans marquer la fenêtre de la session normale", async ({ page }) => {
+  await bouchonnerArchiveHl(page);
+  await page.route("**/hl-reservoir/index.json", r => r.fulfill({ path: "public/hl-reservoir/index.json" }));
+  await page.route("**/hl-reservoir/b.json", r => r.fulfill({ path: "public/hl-reservoir/b.json" }));
+  await page.goto("/?vue=historique-hl");
+  const archive = page.getByRole("region", { name: "Archives Hyperliquid" });
+  await expect(archive.getByLabel("Exécutions archivées")).toBeVisible();
+  await archive.getByRole("button", { name: "Archive publique" }).click();
+  await expect(archive).toContainText("Hydromancer Reservoir");
+  await expect(archive.getByLabel("Exécutions archivées")).toHaveCount(0);
+  await archive.getByRole("button", { name: "Archives locales" }).click();
+  await expect(archive.getByLabel("Exécutions archivées")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("axiom:seen:liquidations"))).toBeNull();
+  await expect(page.getByRole("link", { name: "Retrouver ma session" })).toBeVisible();
 });

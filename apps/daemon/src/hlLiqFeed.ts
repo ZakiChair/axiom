@@ -38,6 +38,7 @@
  * traité comme les autres, la déduplication par `tid` fait le reste.
  */
 import { insererLiquidations, type LiqFil } from "./liquidations";
+import type { ArchiveFluxHl } from "./hlArchiveFlux";
 import { connecterBoucleWs, type HorlogeWs } from "./wsLoop";
 
 /** Endpoint WS public Hyperliquid. */
@@ -410,7 +411,7 @@ interface MessageHl {
  * (dédupliqué par tid, instantané initial inclus), regroupé par coin puis inséré sous
  * CHAQUE symbole surveillé mappé sur ce coin. `error` → santé + console, false.
  */
-export function ingererMessageHl(data: string): boolean {
+export function ingererMessageHl(data: string, archive?: ArchiveFluxHl): boolean {
   let msg: MessageHl;
   try {
     msg = JSON.parse(data) as MessageHl;
@@ -421,7 +422,10 @@ export function ingererMessageHl(data: string): boolean {
     sante.dernierMessageTs = Date.now();
     for (const brut of msg.data) {
       const t = makerDuTrade(brut);
-      if (t !== null) ajouterAuSeau(seaux, t.time, t.maker, t.usd);
+      if (t !== null) {
+        ajouterAuSeau(seaux, t.time, t.maker, t.usd);
+        archive?.trade(brut.users);
+      }
     }
     return true;
   }
@@ -429,9 +433,12 @@ export function ingererMessageHl(data: string): boolean {
     const d = msg.data as { user?: unknown; fills?: unknown };
     if (typeof d.user !== "string" || !Array.isArray(d.fills)) return false;
     sante.dernierMessageTs = Date.now();
+    // Le suivi durable valide et dédoublonne tous les fills avant le filtre de la fenêtre LIQ.
+    archive?.executions(d.user, d.fills);
     const parCoin = new Map<string, LiqFil[]>();
+    const surveilles = new Set(coinVersSymboles.keys());
     for (const brut of d.fills) {
-      const p = parseFillHl(brut, d.user, new Set(coinVersSymboles.keys()));
+      const p = parseFillHl(brut, d.user, surveilles);
       if (p === null || !tidNouveau(p.tid)) continue;
       const lot = parCoin.get(p.coin);
       if (lot === undefined) parCoin.set(p.coin, [p.liq]);
@@ -465,11 +472,12 @@ export function ingererMessageHl(data: string): boolean {
 
 /** Interface de feed partagée avec liqFeed.ts (re-déclarée : pas d'import, anti-cycle). */
 export interface FeedLiquidations {
-  setSymboles: (symboles: readonly string[]) => void;
+  setSymboles: (symboles: readonly string[], marchesArchives?: readonly string[]) => void;
   arreter: () => void;
 }
 
 interface OptionsFeedHl {
+  archive?: ArchiveFluxHl;
   creerWs?: (url: string) => WebSocket;
   horloge?: HorlogeWs;
   inserer?: (symbole: string, lot: LiqFil[]) => void;
@@ -547,7 +555,7 @@ export function creerFeedLiquidationsHl(options: OptionsFeedHl = {}): FeedLiquid
       url: URL_WS_HL,
       onOpen: (ws) => {
         wsCourante = ws;
-        for (const coin of coinVersSymboles.keys()) {
+        for (const coin of coinsActuels) {
           ws.send(souscription("trades", coin, true));
         }
         ws.send(souscription("userFills", ADRESSE_HLP_LIQUIDATOR, true));
@@ -555,7 +563,7 @@ export function creerFeedLiquidationsHl(options: OptionsFeedHl = {}): FeedLiquid
           ws.send(souscription("userFills", maker, true));
         }
       },
-      onMessage: ingererMessageHl,
+      onMessage: (data) => ingererMessageHl(data, options.archive),
       staleMs: DELAI_STALE_MS,
       heartbeat: { message: HEARTBEAT_HL, intervalleMs: 30_000 },
       ...(options.creerWs !== undefined ? { creerWs: options.creerWs } : {}),
@@ -565,9 +573,10 @@ export function creerFeedLiquidationsHl(options: OptionsFeedHl = {}): FeedLiquid
 
   let coinsActuels = new Set<string>();
 
-  const setSymboles = (symboles: readonly string[]): void => {
+  const setSymboles = (symboles: readonly string[], marchesArchives: readonly string[] = []): void => {
     const map = majSymbolesHl(symboles);
-    const nouveaux = new Set(map.keys());
+    // Les marchés natifs supplémentaires alimentent seulement le scan et l’archive.
+    const nouveaux = new Set([...map.keys(), ...marchesArchives]);
     const identique =
       nouveaux.size === coinsActuels.size && [...nouveaux].every((c) => coinsActuels.has(c));
     if (identique) return;

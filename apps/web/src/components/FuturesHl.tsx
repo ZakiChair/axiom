@@ -1,39 +1,17 @@
 /** Contrats perpétuels du DEX principal. Chaque relevé est ponctuel et reste local à l’onglet. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { adresseHlValide, chargerActiviteHl, chargerMarchesHl, type MarcheHl } from "../data/futuresHl";
+import { chargerActiviteHl, chargerMarchesHl, type MarcheHl } from "../data/futuresHl";
 import { basePerp } from "../data/symbol";
+import { vueHistoriqueHl } from "../lib/vueCourbe";
 import { formatDateHeure, formatPct, formatUsd } from "../lib/format";
 import { grapheSansPerp, marketStore } from "../store/market";
-import { Bouton, BoutonBascule, BoutonRafraichir, Chargement, EnTeteFenetre, ErreurBloc, Input, Select, Vide } from "./ui";
+import { Bouton, BoutonBascule, BoutonRafraichir, Chargement, EnTeteFenetre, ErreurBloc, Select, Vide } from "./ui";
 import { prixUsd } from "./FuturesHl.util";
 import { FuturesHlReleve, adresseCourte, type FiltresHl } from "./FuturesHlReleve";
+import { FiltreAdresse } from "./FuturesHlAdresse";
+import { useLecture } from "./FuturesHlLecture";
+import { FuturesHlHistorique } from "./FuturesHlHistorique";
 import "./FuturesHl.css";
-
-type Lecture<T> = (signal: AbortSignal) => Promise<T>;
-
-/** Une réponse tardive ne doit jamais se retrouver sous un autre actif ou une autre adresse. */
-function useLecture<T>(charger: Lecture<T> | null, revision: number) {
-  type Etat = { charger: Lecture<T>; revision: number; date: number; valeur?: T; erreur?: string };
-  const [etat, definir] = useState<Etat>();
-  useEffect(() => {
-    if (!charger) return;
-    const controle = new AbortController();
-    const { signal } = controle;
-    // Évite les requêtes doublées en mode strict et lors du parcours du sélecteur au clavier.
-    const attente = setTimeout(async () => {
-      try {
-        const valeur = await charger(signal);
-        if (!signal.aborted) definir({ charger, revision, valeur, date: Date.now() });
-      } catch (e) {
-        const erreur = e instanceof Error && e.message.startsWith("Hyperliquid")
-          ? e.message : "Hyperliquid est inaccessible. Réessayez dans un instant.";
-        if (!signal.aborted) definir({ charger, revision, erreur, date: Date.now() });
-      }
-    }, 120);
-    return () => { clearTimeout(attente); controle.abort(); };
-  }, [charger, revision]);
-  return etat?.charger === charger ? etat : undefined;
-}
 
 function Marche({ marche }: { marche: MarcheHl }) {
   const { funding, variation24hPct } = marche;
@@ -51,26 +29,6 @@ function Marche({ marche }: { marche: MarcheHl }) {
   );
 }
 
-function FiltreAdresse({ appliquer }: { appliquer: (adresse: string) => void }) {
-  const [saisie, saisir] = useState("");
-  const [invalide, signaler] = useState(false);
-  return (
-    <form className="fut-adresse" onSubmit={e => {
-      e.preventDefault();
-      const adresse = saisie.trim();
-      if (!adresseHlValide(adresse)) return signaler(true);
-      appliquer(adresse.toLowerCase());
-    }}>
-      <Input type="text" autoComplete="off" autoCapitalize="none" spellCheck={false}
-        aria-label="Adresse publique" placeholder="Adresse publique 0x…" aria-invalid={invalide}
-        value={saisie} onChange={e => { saisir(e.target.value); signaler(false); }} />
-      <Bouton type="submit">Appliquer</Bouton>
-      {invalide && <p role="alert" className="text-down">Adresse attendue au format 0x suivi de 40 caractères hexadécimaux.</p>}
-      <p>Seule l’adresse publique est envoyée à Hyperliquid. Ne saisissez jamais de clé privée.</p>
-    </form>
-  );
-}
-
 export default function FuturesHl({ children }: { children: ReactNode }) {
   const [graphe] = useState(() => {
     const { symbol, exchange } = marketStore.getState();
@@ -78,6 +36,8 @@ export default function FuturesHl({ children }: { children: ReactNode }) {
   });
   const [choix, choisir] = useState<string>();
   const [filtres, modifier] = useState<FiltresHl>({ vue: "positions", action: "toutes", sens: "tous" });
+  const [archives, ouvrirArchives] = useState(vueHistoriqueHl);
+  const [revisionArchives, relireArchives] = useState(0);
   const [auto, automatiser] = useState(false);
   const panneau = useRef<HTMLElement>(null);
   const [adresse, definirAdresse] = useState<string>();
@@ -97,7 +57,7 @@ export default function FuturesHl({ children }: { children: ReactNode }) {
     (activite && Math.min(activite.nbPositionsLues, activite.nbHistoriquesLus) < activite.adresses.length));
 
   useEffect(() => {
-    if (!auto || chargement || edition) return;
+    if (!auto || archives || chargement || edition) return;
     if (interruption || !coin) {
       automatiser(false);
       return;
@@ -109,7 +69,7 @@ export default function FuturesHl({ children }: { children: ReactNode }) {
       }
     }, 60_000);
     return () => clearInterval(timer);
-  }, [auto, chargement, interruption, coin, edition]);
+  }, [auto, chargement, interruption, coin, edition, archives]);
 
   function actualiserSiAncien() {
     if (catalogue && Date.now() - catalogue.date >= 60_000) rafraichir(r => r + 1);
@@ -124,10 +84,18 @@ export default function FuturesHl({ children }: { children: ReactNode }) {
   return (
     <>
       <EnTeteFenetre mnemo="FUT" titre="Futures Hyperliquid"
-        sousTitre={<><strong>Hyperliquid</strong>{catalogue?.valeur && ` · Marché au ${formatDateHeure(catalogue.date)}`}</>}
-        actions={<BoutonRafraichir libelle={chargement ? "Lecture…" : "Rafraîchir"} disabled={chargement} onClick={() => rafraichir(r => r + 1)} />} />
+        sousTitre={<><strong>Hyperliquid</strong>{archives ? " · Historique" : catalogue?.valeur && ` · Marché au ${formatDateHeure(catalogue.date)}`}</>}
+        actions={<>
+          <Bouton aria-label={archives ? "Retour au direct" : "Historique HL"} variante="primaire"
+            onClick={() => ouvrirArchives(!archives)}>{archives ? "Retour au direct" : "Historique HL"}</Bouton>
+          <BoutonRafraichir libelle={!archives && chargement ? "Lecture…" : "Rafraîchir"}
+            disabled={!archives && chargement} onClick={() => archives ? relireArchives(r => r + 1) : rafraichir(r => r + 1)} />
+        </>} />
       {children}
-      <section ref={panneau} className="futures-hl" aria-label="Futures Hyperliquid" aria-busy={chargement}>
+      {archives ? (
+        <FuturesHlHistorique revision={revisionArchives} coinInitial={coin ?? graphe.base} marches={marches}
+          adresseInitiale={adresse} direct={activite} coinDirect={coin} />
+      ) : <section ref={panneau} className="futures-hl" aria-label="Futures Hyperliquid" aria-busy={chargement}>
         {!catalogue && <Chargement libelle="Lecture des marchés Hyperliquid…" />}
         {catalogue?.erreur && <ErreurBloc>{catalogue.erreur}</ErreurBloc>}
         {catalogue?.valeur && (
@@ -161,7 +129,7 @@ export default function FuturesHl({ children }: { children: ReactNode }) {
             )}
           </>
         )}
-      </section>
+      </section>}
     </>
   );
 }

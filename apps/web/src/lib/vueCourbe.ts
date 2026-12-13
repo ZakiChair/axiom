@@ -4,7 +4,8 @@ import { pousserToast } from "../store/toasts";
  * restaure des fenêtres, des indicateurs ou des marchés qui ne répondent plus. */
 const vue = typeof location !== "undefined" ? new URLSearchParams(location.search).get("vue") : null;
 export const vueAxis = vue === "axis";
-export const vueCourbe = vue === "courbe" || vueAxis;
+export const vueHistoriqueHl = vue === "historique-hl";
+export const vueCourbe = vue === "courbe" || vueAxis || vueHistoriqueHl;
 
 export function voirSignalAxis(id?: string, fermer?: () => void) {
   void import("../chart/focusAxis").then(m => m.retrouverSignal(id, fermer))

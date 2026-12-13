@@ -65,7 +65,7 @@ function Ligne({ entree, filtrer }: { entree: PositionHl | MouvementHl | Liquida
 }
 
 /** Un seul lot de lignes dans le DOM, y compris pour les comptes les plus actifs. */
-function Liste<T>({ lignes, rendre }: { lignes: T[]; rendre: (ligne: T, i: number) => ReactNode }) {
+export function Liste<T>({ lignes, rendre }: { lignes: T[]; rendre: (ligne: T, i: number) => ReactNode }) {
   const [page, definir] = useState(0);
   const debut = page * PAR_PAGE;
   const navigation = lignes.length > PAR_PAGE && (

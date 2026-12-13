@@ -25,6 +25,8 @@ import { chargerCles } from "./env";
 import { demarrerBoucleGlobe, enregistrerGlobe, santeGlobe } from "./globe";
 import { demarrerBoucleHlHeat, santeHlHeat } from "./hlLiqHeat";
 import { enregistrerHl } from "./hyperliquid";
+import { enregistrerHlArchive } from "./hlArchive";
+import { demarrerArchivePositions } from "./hlPositionsArchive";
 import { enregistrerKv } from "./kv";
 import { demarrerBoucleLiquidations, santeLiqFeed } from "./liqFeed";
 import { enregistrerLiquidations } from "./liquidations";
@@ -115,6 +117,7 @@ enregistrerGlobe(routeur);
 // Niveaux de liquidation réels Hyperliquid : GET /hl/liqlevels/:coin + /hl/positions/:coin.
 // Amonts sollicités PARESSEUSEMENT (au premier besoin) — aucune boucle de fond.
 enregistrerHl(routeur);
+enregistrerHlArchive(routeur);
 
 // Mouvements baleines on-chain : GET /whales/recent (fenêtre WHALES + alertes whale-flux).
 enregistrerWhales(routeur);
@@ -170,6 +173,9 @@ demarrerBoucleLiquidations();
 // `hl/heat`, posé par l'activation de la couche LIQHL) — à froid uniquement ;
 // sans drapeau, aucune requête amont n'est émise.
 demarrerBoucleHlHeat();
+
+// Historique des comptes publics et des exécutions confirmées, indépendant de la heatmap.
+demarrerArchivePositions();
 
 // Boucle de collecte des mouvements baleines (WS blockchain.info + poll Etherscan à froid)
 // — jamais sur le chemin chaud du renderer.

@@ -4704,3 +4704,20 @@ Elles conservent les fournisseurs, les types partagés et le moteur de simulatio
   si les deux contreparties sont observées. Le relevé facultatif du collecteur
   local reste séparé de l’historique par compte. Aucune extrapolation à tous
   les participants et aucun mélange avec les liquidations d’autres places.
+
+### FUT · Historique Hyperliquid
+
+- Le relevé direct garde son filtre en mémoire. La vue Historique interroge
+  le service local. La collecte, désactivée par défaut, et les imports
+  explicites peuvent conserver des adresses publiques, les états observés et
+  les exécutions confirmées dans SQLite. Aucune purge à l’arrêt. La base et
+  les fichiers individuels restent hors dépôt.
+- Le site sans service local peut lire les agrégats quotidiens anonymisés
+  préparés hors ligne à partir de [Reservoir](https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir)
+  de [Hydromancer](https://hydromancer.xyz), sous
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Seuls ces
+  agrégats sont publiés. Aucun appel à ce fournisseur pendant la navigation.
+- Sens du compte liquidé, horodatage UTC, dédoublonnage par marché, temps et
+  identifiant d’exécution. Les seuils des positions restent séparés des
+  montants exécutés. Les relevés successifs d’un même compte ne s’additionnent
+  pas. La couverture et la précision temporelle dépendent de chaque source.

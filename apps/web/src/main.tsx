@@ -5,7 +5,8 @@ import { chartStyleStore } from "./store/chartStyle";
 import { marketStore } from "./store/market";
 import { onboardingStore } from "./store/onboarding";
 import { indicatorsStore } from "./store/indicators";
-import { vueAxis, vueCourbe } from "./lib/vueCourbe";
+import { vueAxis, vueCourbe, vueHistoriqueHl } from "./lib/vueCourbe";
+import { ENTREE_FUT } from "./store/futuresHlUi";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { enablePersistence, hydrateStores } from "./store/persist";
 import { startMacroHistoryPolling } from "./store/macroHistory";
@@ -25,6 +26,7 @@ async function bootstrap(): Promise<void> {
     // Ne pas restaurer ni sauvegarder les fenêtres
     // et les études du terminal principal pendant la consultation de cette vue.
     onboardingStore.setState({ completed: true });
+    if (vueHistoriqueHl) ENTREE_FUT.ouvrir();
     chartStyleStore.setState({ mode: "line" });
     indicatorsStore.getState().setAll([{ defId: "volume", params: {} }]);
     if (vueAxis) indicatorsStore.getState().append([{ defId: "stratAxis", params: { repliConfirme: true } }]);

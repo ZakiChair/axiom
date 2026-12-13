@@ -3,7 +3,7 @@
  * parse des fills `liquidation` (convention de côté figée : contrepartie B→long/A→short,
  * liquidé lui-même B→short/A→long), extraction du maker d'un trade, seaux de volume,
  * classement + hystérésis de rotation, delta de souscriptions, couverture, ingestion de
- * messages (dédup par tid), santé — et UN test d'intégration du feed (WsFactice +
+ * messages (dédup par tid), santé et tests d'intégration du feed (WsFactice +
  * horloge factice + base :memory:), pattern wsLoop.test.ts.
  */
 import { beforeEach, describe, expect, it } from "bun:test";
@@ -343,6 +343,40 @@ class WsFactice {
 }
 
 describe("creerFeedLiquidationsHl — intégration (WS factice + base :memory:)", () => {
+  it("suit les marchés de l'archive seuls puis les retire à chaud sans interrompre LIQ", () => {
+    WsFactice.instances = [];
+    const comptes: unknown[] = [];
+    const suivis: string[] = [];
+    const feed = creerFeedLiquidationsHl({
+      horloge: new HorlogeFactice(),
+      creerWs: url => new WsFactice(url) as unknown as WebSocket,
+      inserer: symbole => suivis.push(symbole),
+      archive: { trade: users => comptes.push(users), executions: user => comptes.push(user) },
+    });
+    feed.setSymboles([], ["X", "kPEPE"]);
+    const ws = WsFactice.instances[0]!;
+    ws.ouvrir();
+    const abonnement = (coin: string, method = "subscribe") =>
+      JSON.stringify({ method, subscription: { type: "trades", coin } });
+    expect(ws.envois).toContain(abonnement("kPEPE"));
+    expect(ws.envois).toContain(abonnement("X"));
+    ws.message(JSON.stringify({ channel: "trades", data: [
+      { coin: "X", side: "B", px: "10", sz: "1", time: 10, users: [LIQUIDE, MAKER] },
+    ] }));
+    ws.message(JSON.stringify({ channel: "userFills", data: { user: MAKER, fills: [
+      { coin: "X", side: "B", px: "10", sz: "1", time: 10, tid: 22, liquidation: { liquidatedUser: LIQUIDE } },
+    ] } }));
+    expect(comptes).toEqual([[LIQUIDE, MAKER], MAKER]);
+    expect(suivis).toEqual([]);
+    feed.setSymboles(["1000PEPEUSDT"]);
+    expect(ws.envois).toContain(abonnement("X", "unsubscribe"));
+    expect(ws.envois).not.toContain(abonnement("kPEPE", "unsubscribe"));
+    expect(ws.ferme).toBe(false);
+    feed.setSymboles([]);
+    expect(ws.ferme).toBe(true);
+    feed.arreter();
+  });
+
   it("ouverture → souscriptions trades+vault ; trades→seaux ; rotation→userFills makers ; fill→base", () => {
     WsFactice.instances = [];
     const horloge = new HorlogeFactice();

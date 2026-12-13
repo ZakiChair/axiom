@@ -17,6 +17,7 @@
  */
 import { createStore } from "zustand/vanilla";
 import { fullscreenStore } from "./fullscreen";
+import { vueHistoriqueHl } from "../lib/vueCourbe";
 import { COMPARE_PALETTE } from "./compare";
 
 /** Palette des groupes liés — réutilise la palette de comparaison multi-symboles
@@ -80,7 +81,7 @@ export type GroupeFenetre = (typeof GROUPES_FENETRES)[number];
 export const WINDOW_REGISTRY = [
   { id: "derivatives", title: "Produits dérivés", mnemonic: "DES", defaultWidth: 420, defaultHeight: 640, menuHidden: true, groupe: "Marché & dérivés" },
   { id: "fundingMatrix", title: "Funding cross-exchange", mnemonic: "FUNDX", defaultWidth: 460, defaultHeight: 420, groupe: "Marché & dérivés" },
-  { id: "liquidations", title: "Liquidations", mnemonic: "LIQ", defaultWidth: 460, defaultHeight: 520, nouveau: true, vercel: "partial", groupe: "Marché & dérivés" },
+  { id: "liquidations", title: "Liquidations", mnemonic: "LIQ", defaultWidth: 680, defaultHeight: 720, nouveau: true, vercel: "partial", groupe: "Marché & dérivés" },
   { id: "eco", title: "Calendrier économique", mnemonic: "ECO", defaultWidth: 440, defaultHeight: 640, groupe: "Macro & tradfi" },
   { id: "news", title: "Actualités crypto", mnemonic: "NEWS", defaultWidth: 440, defaultHeight: 640, groupe: "Analyse" },
   { id: "corr", title: "Corrélations", mnemonic: "CORR", defaultWidth: 480, defaultHeight: 640, groupe: "Analyse" },
@@ -595,7 +596,7 @@ export const windowManagerStore = createStore<WindowManagerState>((set, get) => 
   openWindow: (id) => {
     if (fullscreenStore.getState().plein) fullscreenStore.getState().definir(false);
     // Marque la fenêtre comme vue : son badge « nouveau » (menu Fonctions) disparaît.
-    marquerVue(id);
+    if (!vueHistoriqueHl || id !== "liquidations") marquerVue(id);
     const state = get();
     if (state.windows[id]) {
       const ordre = mettreAuSommet(state, id);

@@ -235,6 +235,31 @@ L’[historique par compte](https://hyperliquid.gitbook.io/hyperliquid-docs/for-
 peut être tronqué à 2 000 exécutions, tous actifs confondus, dans une réponse.
 Un résultat vide ne renseigne donc pas sur le reste du marché.
 
+### Historique des positions et des liquidations
+
+Dans **FUT → Historique HL** ou avec le lien `/?vue=historique-hl` sur
+l’instance AXIOM, choisis un marché, une période UTC et un
+sens. Sélectionne une colonne pour examiner l’intervalle. Les barres mesurent
+le montant exécuté en dollars. Une même liquidation peut produire plusieurs
+exécutions. Un intervalle sans données peut correspondre à une lacune.
+
+La version web embarque les totaux journaliers de 468 marchés du 28 juillet
+2025 au 17 novembre 2026, calculés à partir de
+[Reservoir](https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir)
+par [Hydromancer](https://hydromancer.xyz), sous
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Avec **axiomd**, l’historique interroge la base de cette machine. Après
+[import des archives](docs/historique-hyperliquid.md), ouvre **Liquidations**
+pour retrouver le prix, le montant et l’heure de chaque exécution, ou
+**Positions** pour comparer les seuils des longs et des shorts à une date
+donnée. Clique sur une adresse pour isoler ce compte. **Archive publique**
+donne accès aux totaux quotidiens même si la base locale est encore vide.
+
+**Activer la collecte** enregistre les nouvelles observations localement,
+même après fermeture du navigateur tant que le service fonctionne. Le suivi
+en direct reste partiel. **Arrêter la collecte** conserve l’historique.
+
 ### AXIS — confluence de signaux
 
 Dans **Stratégies → AXIS**, choisis **Classique** (par défaut), **Sur repli**

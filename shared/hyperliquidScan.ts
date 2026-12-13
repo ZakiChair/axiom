@@ -166,6 +166,10 @@ export interface OptionsScan {
   signal?: AbortSignal;
   /** Attendue AVANT chaque lot, rejeu compris (pause tant que l'onglet est caché). */
   avantLot?: () => Promise<void>;
+  /** Le daemon peut conserver chaque réponse avant le filtre de seuil de la heatmap. */
+  surEtat?: (adresse: string, etat: unknown) => void;
+  /** En cas de quota, les autres consommateurs locaux peuvent aussi se mettre en pause. */
+  surQuota?: (attente: string | null) => void;
   /** Ligne de fin de scan (défaut console.log, sans préfixe ; le daemon préfixe « [axiomd] »). */
   journal?: (ligne: string) => void;
   /** En-têtes ajoutés aux requêtes `clearinghouseState` (user-agent du daemon). */
@@ -365,7 +369,7 @@ async function lireTexteBorne(res: Response, maxOctets: number): Promise<string>
  */
 export async function telechargerPool(
   fetchImpl: typeof fetch,
-  options: { signal?: AbortSignal; entetes?: Record<string, string>; maxOctets?: number } = {},
+  options: { signal?: AbortSignal; entetes?: Record<string, string>; maxOctets?: number; surClassement?: (donnees: unknown) => void } = {},
 ): Promise<string[]> {
   const maxOctets = options.maxOctets ?? TAILLE_MAX_LEADERBOARD;
   const res = await fetchImpl(URL_LEADERBOARD, {
@@ -383,7 +387,9 @@ export async function telechargerPool(
     throw new Error("leaderboard trop volumineux");
   }
   // … puis bornage PENDANT la lecture (en-tête absent ou mensonger).
-  const adresses = extrairePool(JSON.parse(await lireTexteBorne(res, maxOctets)));
+  const donnees: unknown = JSON.parse(await lireTexteBorne(res, maxOctets));
+  options.surClassement?.(donnees);
+  const adresses = extrairePool(donnees);
   if (adresses.length === 0) throw new Error("leaderboard sans ligne exploitable");
   return adresses;
 }
@@ -452,6 +458,7 @@ export async function etatCompte(
   addr: string,
   fetchImpl: typeof fetch,
   entetes: Record<string, string> = {},
+  observations: Pick<OptionsScan, "surEtat" | "surQuota"> = {},
 ): Promise<ResultatEtat> {
   try {
     const res = await fetchImpl(URL_INFO, {
@@ -460,9 +467,14 @@ export async function etatCompte(
       body: JSON.stringify({ type: "clearinghouseState", user: addr }),
       signal: AbortSignal.timeout(TIMEOUT_ETAT_MS),
     });
-    if (res.status === 429) return { positions: null, limite: true };
+    if (res.status === 429) {
+      observations.surQuota?.(res.headers.get("retry-after"));
+      return { positions: null, limite: true };
+    }
     if (!res.ok) return { positions: null, limite: false };
-    return { positions: parserEtatCompte(await res.json(), addr), limite: false };
+    const etat: unknown = await res.json();
+    observations.surEtat?.(addr, etat);
+    return { positions: parserEtatCompte(etat, addr), limite: false };
   } catch {
     return { positions: null, limite: false }; // échec d'UNE adresse : ignorée, jamais d'échec global
   }
@@ -508,7 +520,7 @@ export async function construireInstantane(
   };
   /** Envoie un lot et intègre ses réponses (échecs ignorés, 429 signalé). */
   const scannerLot = async (lot: readonly string[]): Promise<void> => {
-    const resultats = await Promise.all(lot.map((a) => etatCompte(a, fetchImpl, entetes)));
+    const resultats = await Promise.all(lot.map((a) => etatCompte(a, fetchImpl, entetes, options)));
     for (const r of resultats) {
       if (r.limite) {
         limite429 = true;

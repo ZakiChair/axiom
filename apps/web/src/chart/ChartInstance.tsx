@@ -83,6 +83,9 @@ const TICK_MIN_INTERVAL_MS = 100;
 // de heatmap pour une couche éteinte par défaut (budget JS initial, cf. scripts/verifier-budget-build.mjs).
 import type { LiquidationHeatController } from "./liquidationHeat";
 import { liqMarksStore } from "./liquidationMarkers";
+import { profilPrixHlStore } from "../store/profilPrixHl";
+import { pousserToast } from "../store/toasts";
+import type { ProfilPrixHlController } from "./profilPrixHl";
 import { liqEstStore } from "./liquidationEstimates";
 import { hlLiqStore } from "../data/hyperliquidLiq";
 // Heatmap du carnet (BOOK) : même découpage que la heatmap des liquidations — seul le store
@@ -1288,6 +1291,7 @@ export function ChartInstance({
     const applyPriceScale = (type: PriceScaleType): void => {
       chart.setStyles({ yAxis: { type: Y_AXIS_TYPE[type] } });
       orderflow?.setAxisType(type);
+      profilHl?.onViewport();
     };
     const unsubscribePriceScale = priceScaleStore.subscribe((state) => applyPriceScale(state.type));
 
@@ -1333,6 +1337,8 @@ export function ChartInstance({
     let compare: CompareController | null = null;
     let volumeProfile: VolumeProfileController | null = null;
     let liqHeat: LiquidationHeatController | null = null;
+    let profilHl: ProfilPrixHlController | null = null;
+    let retirerProfilHl: (() => void) | null = null;
     let depthHeat: DepthHeatController | null = null;
     let distLignes: NiveauxLignesController | null = null;
     let paperLignes: NiveauxLignesController | null = null;
@@ -1368,6 +1374,7 @@ export function ChartInstance({
       cacherEncart();
       repeindreVolumes();
       liqHeat?.onViewport();
+      profilHl?.onViewport();
       depthHeat?.onViewport();
       distLignes?.onViewport();
       paperLignes?.onViewport();
@@ -1381,6 +1388,26 @@ export function ChartInstance({
       volumeProfile = new VolumeProfileController(chart, container, vpCanvas);
       volumeProfile.setEnabled(volumeProfileStore.getState().enabled);
       unsubscribeVolumeProfile = volumeProfileStore.subscribe((state) => volumeProfile?.setEnabled(state.enabled));
+
+      // La projection explicite de FUT survit à la fermeture du panneau.
+      // Seul le maître participe et un import tardif ne doit jamais recréer un ancien filtre.
+      const synchroniserProfil = () => {
+        profilHl?.dispose();
+        profilHl = null;
+        const { projection } = profilPrixHlStore.getState();
+        if (!projection || replayGen) return;
+        void import("./profilPrixHl").then(({ ProfilPrixHlController }) => {
+          if (cancelled || profilHl || profilPrixHlStore.getState().projection !== projection) return;
+          profilHl = new ProfilPrixHlController(chart, container, projection);
+        }).catch(() => {
+          if (!cancelled && profilPrixHlStore.getState().projection === projection) {
+            profilPrixHlStore.getState().projeter(null);
+            pousserToast("Profil Hyperliquid indisponible. Réessayez depuis FUT.");
+          }
+        });
+      };
+      retirerProfilHl = profilPrixHlStore.subscribe(synchroniserProfil);
+      synchroniserProfil();
 
       // Heatmap liquidations 2D (canvas) : lit le buffer d'événements publié par le singleton
       // WS de liquidationMarkers ; la bascule LIQMARK pilote son activation. Chargement
@@ -1835,6 +1862,8 @@ export function ChartInstance({
       unsubscribeOrderflow();
       unsubscribeCompare?.();
       unsubscribeVolumeProfile?.();
+      retirerProfilHl?.();
+      profilHl?.dispose();
       unsubscribeLiqHeat?.();
       unsubscribeLiqHeatEst?.();
       unsubscribeLiqHeatHl?.();

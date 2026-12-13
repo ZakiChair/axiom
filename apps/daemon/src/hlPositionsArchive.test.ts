@@ -197,3 +197,20 @@ test("tous les niveaux sont représentés au-delà de 500 prix, sans fusion des 
   }
   expect(r.positions[0]!.seuil).toBe(100 + 1999 / 5);
 });
+
+test("un seuil extrême ne réduit pas la résolution des prix proches ni celle du sens minoritaire", async () => {
+  const lignes = Array.from({ length: 1204 }, (_, i) => JSON.stringify({
+    user: adresse(i + 1), market: "BTC", size: 1, notional: 1, liquidation_price: 45_708 + i,
+  }));
+  for (const [i, prix, size] of [[1205, 218e9, 1], [1206, 48_020, -1], [1207, 48_021, -1]] as const) {
+    lignes.push(JSON.stringify({ user: adresse(i), market: "BTC", size, notional: 1, liquidation_price: prix }));
+  }
+  await importerPositionsReservoir(d, t, lignes);
+  const r = lireArchivePositions(d, "BTC", t, t + 86_400_000 - 1);
+  const longs = r.niveaux.filter(n => n.sens === "long");
+  expect(longs).toHaveLength(250);
+  expect(longs.at(-1)).toMatchObject({ prixMin: 218e9, prixMax: 218e9, prix: 218e9, nombre: 1 });
+  expect(longs.every(n => n.prixMax! - n.prixMin! <= 4)).toBe(true);
+  expect(longs.reduce((total, n) => total + n.nombre, 0)).toBe(1205);
+  expect(r.niveaux.filter(n => n.sens === "short").map(n => n.prix)).toEqual([48_020, 48_021]);
+});

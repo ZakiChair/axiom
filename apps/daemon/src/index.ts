@@ -26,6 +26,7 @@ import { demarrerBoucleGlobe, enregistrerGlobe, santeGlobe } from "./globe";
 import { demarrerBoucleHlHeat, santeHlHeat } from "./hlLiqHeat";
 import { enregistrerHl } from "./hyperliquid";
 import { enregistrerHlArchive } from "./hlArchive";
+import { enregistrerHlPrix } from "./hlPrix";
 import { demarrerArchivePositions } from "./hlPositionsArchive";
 import { enregistrerKv } from "./kv";
 import { demarrerBoucleLiquidations, santeLiqFeed } from "./liqFeed";
@@ -118,6 +119,7 @@ enregistrerGlobe(routeur);
 // Amonts sollicités PARESSEUSEMENT (au premier besoin) — aucune boucle de fond.
 enregistrerHl(routeur);
 enregistrerHlArchive(routeur);
+enregistrerHlPrix(routeur);
 
 // Mouvements baleines on-chain : GET /whales/recent (fenêtre WHALES + alertes whale-flux).
 enregistrerWhales(routeur);

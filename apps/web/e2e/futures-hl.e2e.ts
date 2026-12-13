@@ -221,3 +221,71 @@ test("le lien direct ouvre l’historique sans marquer la fenêtre de la session
   expect(await page.evaluate(() => localStorage.getItem("axiom:seen:liquidations"))).toBeNull();
   await expect(page.getByRole("link", { name: "Retrouver ma session" })).toBeVisible();
 });
+
+test("par prix inclut toute la période et distingue les exécutions des seuils sur le graphique", async ({ page }) => {
+  await bouchonnerArchiveHl(page);
+  await page.route("**/hlprix/**", r => {
+    const p = new URL(r.request().url()).searchParams;
+    const depuis = Number(p.get("depuis")), jusqua = Number(p.get("jusqua"));
+    const total = p.get("sens") === "short" ? 0 : 26;
+    const niveaux = total ? [{ prix: 50000, prixMin: 50000, prixMax: 50000, nombre: total, usd: 650000, sens: "long" }] : [];
+    return r.fulfill({ json: { coin: "BTC", depuis, jusqua, total, niveaux } });
+  });
+  await page.goto("/?vue=historique-hl");
+  const archive = page.getByRole("region", { name: "Archives Hyperliquid" });
+  const profil = page.locator("[data-profil-prix-hl]");
+  await expect(archive.getByLabel("Exécutions archivées").locator("li")).toHaveCount(25);
+  await archive.getByRole("button", { name: "Par prix" }).click();
+  const prix = archive.getByRole("slider", { name: "Liquidations par prix d’exécution" });
+  await expect(prix).toHaveAttribute("aria-valuetext", /50,000\.00.*Longs 26/);
+  await expect(profil).toHaveCount(0);
+  await archive.getByRole("button", { name: "Afficher sur le graphique" }).click();
+  await expect(profil).toHaveAttribute("data-profil-prix-hl", "executions");
+  await archive.getByRole("button", { name: "Positions", exact: true }).click();
+  await expect(profil).toHaveAttribute("data-profil-prix-hl", "seuils");
+  await archive.getByRole("button", { name: "Liquidations", exact: true }).click();
+  await expect(profil).toHaveAttribute("data-profil-prix-hl", "executions");
+  await archive.getByRole("button", { name: "Shorts" }).click();
+  await expect(archive).toContainText("Aucune liquidation archivée");
+  await expect(profil).toHaveCount(0);
+  await archive.getByRole("button", { name: "Temps" }).click();
+  await archive.getByRole("button", { name: "Tous" }).click();
+  await expect(archive.getByRole("slider", { name: "Liquidations par intervalle" })).toBeVisible();
+});
+
+test("le lien prix ouvre le profil public au complet sur téléphone et permet de retrouver les bougies", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const debut = Date.UTC(2026, 0, 1), fin = debut + 86400000 - 1;
+  const tranche = { prix: 53000, prixMin: 52900, prixMax: 53100, sens: "long", usd: 800, nombre: 5, tranche: 3 };
+  const niveaux = [
+    { ...tranche, tranche: 1, prixMin: 51000, prixMax: 51000, prix: 51000, usd: 120, nombre: 2 },
+    tranche, { ...tranche, sens: "short", prix: 52950, usd: 300, nombre: 3 },
+  ];
+  await page.route("**/hl-reservoir/index.json", r => r.fulfill({ json: { actifs: ["BTC"], debut, fin } }));
+  await page.route("**/hl-prix/b.json", r => r.fulfill({ json: { BTC: { coin: "BTC", depuis: debut, jusqua: fin, niveaux, total: 10 } } }));
+  await page.goto("/?vue=prix-hl");
+  const archive = page.getByRole("region", { name: "Archives Hyperliquid" });
+  const prix = archive.getByRole("slider", { name: "Liquidations par prix d’exécution" });
+  await expect(prix).toHaveAttribute("aria-valuetext", /52,900.*53,100.*Longs 5.*Shorts 3/);
+  await expect(archive.getByLabel("Jour de fin UTC")).toHaveCount(0);
+  await expect(archive).toContainText("Archive publique entière");
+  await expect(archive).toContainText("Hydromancer Reservoir");
+  await archive.getByRole("button", { name: "Détail", exact: true }).click();
+  const detail = archive.getByLabel("Prix exécutés dans la tranche choisie").getByRole("listitem");
+  await expect(detail).toHaveCount(2);
+  await archive.getByRole("button", { name: "Tranche inférieure" }).click();
+  await expect(prix).toHaveAttribute("aria-valuetext", /51,000.*Longs 2/);
+  await expect(detail).toHaveCount(1);
+  await expect(detail).toContainText("$51000");
+  await archive.getByRole("button", { name: "Shorts" }).click();
+  await expect(prix).toHaveAttribute("aria-valuetext", /Shorts 3/);
+  await expect(prix).not.toHaveAttribute("aria-valuetext", /Longs/);
+  const profil = page.locator('[data-profil-prix-hl="executions"]');
+  await expect(profil).toHaveCount(1);
+  expect(await archive.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  await archive.getByRole("button", { name: "Voir le graphique" }).click();
+  await expect(archive).not.toBeVisible();
+  await expect(profil).toBeVisible();
+  await page.getByLabel("Masquer le profil Hyperliquid").click();
+  await expect(profil).toHaveCount(0);
+});

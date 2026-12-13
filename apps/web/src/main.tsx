@@ -5,7 +5,7 @@ import { chartStyleStore } from "./store/chartStyle";
 import { marketStore } from "./store/market";
 import { onboardingStore } from "./store/onboarding";
 import { indicatorsStore } from "./store/indicators";
-import { vueAxis, vueCourbe, vueHistoriqueHl } from "./lib/vueCourbe";
+import { vueAxis, vueCourbe, vueHistoriqueHl, vuePrixHl } from "./lib/vueCourbe";
 import { ENTREE_FUT } from "./store/futuresHlUi";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { enablePersistence, hydrateStores } from "./store/persist";
@@ -27,10 +27,10 @@ async function bootstrap(): Promise<void> {
     // et les études du terminal principal pendant la consultation de cette vue.
     onboardingStore.setState({ completed: true });
     if (vueHistoriqueHl) ENTREE_FUT.ouvrir();
-    chartStyleStore.setState({ mode: "line" });
+    chartStyleStore.setState({ mode: vuePrixHl ? "candles" : "line" });
     indicatorsStore.getState().setAll([{ defId: "volume", params: {} }]);
     if (vueAxis) indicatorsStore.getState().append([{ defId: "stratAxis", params: { repliConfirme: true } }]);
-    marketStore.getState().setMarket({ exchange: "binance", symbol: "BTCUSDT", timeframe: vueAxis ? "4h" : "1h" });
+    marketStore.getState().setMarket({ exchange: "binance", symbol: "BTCUSDT", timeframe: vuePrixHl ? "1d" : vueAxis ? "4h" : "1h" });
   } else {
     hydrateStores();
     seedMacroHistoryFromPersistedMcap();

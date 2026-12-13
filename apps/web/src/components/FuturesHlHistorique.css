@@ -73,3 +73,11 @@
 @container futures (width < 330px) {
   .fut-temps span:nth-child(2):not(:last-child) { display: none; }
 }
+.fut-projection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  color: var(--text-dim);
+  font-size: 11px;
+}

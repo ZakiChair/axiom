@@ -11,11 +11,14 @@ export function dateUtc(ts: number, precision: "jour" | "minute" | "ms" = "minut
     + (precision === "jour" ? "" : " " + iso.slice(11, precision === "ms" ? 23 : 16));
 }
 
-const titre = (prix: boolean, c: ColonneHl) => {
-  if (prix) {
+type Axe = "temps" | "seuils" | "executions";
+
+const titre = (axe: Axe, c: ColonneHl) => {
+  if (axe !== "temps") {
     const min = c.niveaux.length ? Math.min(...c.niveaux.map(n => n.prixMin ?? n.prix)) : c.debut;
     const max = c.niveaux.length ? Math.max(...c.niveaux.map(n => n.prixMax ?? n.prix)) : c.fin;
-    return (c.niveaux.length ? "Seuils observés · " : "") + prixUsd(min) + (min === max ? "" : " – " + prixUsd(max));
+    const prefixe = axe === "executions" ? "Prix exécuté · " : c.niveaux.length ? "Seuils observés · " : "";
+    return prefixe + prixUsd(min) + (min === max ? "" : " – " + prixUsd(max));
   }
   const memeJour = Math.floor(c.debut / 86400000) === Math.floor(c.fin / 86400000);
   return dateUtc(c.debut) + " – " + dateUtc(c.fin).slice(memeJour ? 11 : 0) + " UTC";
@@ -23,18 +26,26 @@ const titre = (prix: boolean, c: ColonneHl) => {
 
 /** Une colonne par intervalle, à échelle commune des deux côtés. Aucun tracé continu
  * entre relevés. Le pointeur, le tactile et le clavier lisent la même colonne. */
-export function FuturesHlCourbe({ colonnes, prix = false, detail }: {
+export function FuturesHlCourbe({ colonnes, axe = "temps", detail, suivre }: {
   colonnes: ColonneHl[];
-  prix?: boolean;
+  axe?: Axe;
   detail?: (c: ColonneHl) => void;
+  suivre?: (c: ColonneHl) => void;
 }) {
-  const [choix, choisir] = useState<number>();
+  const prix = axe !== "temps";
+  const executions = axe === "executions";
+  const [choix, memoriser] = useState<number>();
   const valeurs = colonnes.map(c => Math.max(c.barre?.longUsd ?? 0, c.barre?.shortUsd ?? 0));
   const pic = Math.max(...valeurs);
   if (!(pic > 0)) return null;
   const n = colonnes.length;
   const index = choix !== undefined && choix < n ? choix : valeurs.indexOf(pic);
   const point = colonnes[index]!;
+  function choisir(i: number) {
+    if (i === index) return;
+    memoriser(i);
+    suivre?.(colonnes[i]!);
+  }
   const b = point.barre;
   const pas = 1000 / n;
   const largeur = Math.min(80, 0.8 * pas);
@@ -59,14 +70,15 @@ export function FuturesHlCourbe({ colonnes, prix = false, detail }: {
   return (
     <figure className="fut-courbe">
       <figcaption>
-        <b>{prix ? "Seuils de liquidation" : "Liquidations exécutées"}</b>
-        <span>{prix ? (moyennes ? "Prix moyens · log." : "Prix · log.") : "Temps · UTC"}</span>
+        <b>{axe === "seuils" ? "Seuils de liquidation" : "Liquidations exécutées"}</b>
+        {executions && <span><span className="text-up">↑ Longs</span> · <span className="text-down">↓ Shorts</span></span>}
+        <span>{executions ? "Prix croissants · USD" : prix ? (moyennes ? "Prix moyens · log." : "Prix · log.") : "Temps · UTC"}</span>
       </figcaption>
       <div className="fut-aire">
         <div className="fut-axe"><span>{formatUsd(pic)}</span><span>0</span><span>{formatUsd(pic)}</span></div>
         <svg viewBox="0 0 1000 180" preserveAspectRatio="none" role="slider" tabIndex={0}
-          aria-label={prix ? "Répartition des seuils par prix" : "Liquidations par intervalle"}
-          aria-valuemin={1} aria-valuemax={n} aria-valuenow={index + 1} aria-valuetext={titre(prix, point) + " · " + resume}
+          aria-label={executions ? "Liquidations par prix d’exécution" : prix ? "Répartition des seuils par prix" : "Liquidations par intervalle"}
+          aria-valuemin={1} aria-valuemax={n} aria-valuenow={index + 1} aria-valuetext={titre(axe, point) + " · " + resume}
           onPointerMove={pointer} onPointerDown={pointer}
           onKeyDown={e => {
             const cible = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: n - 1 }[e.key];
@@ -94,17 +106,21 @@ export function FuturesHlCourbe({ colonnes, prix = false, detail }: {
         <div className="fut-temps">
           <span>{legende(d)}</span>
           {n > 2 && <span>{legende(prix ? colonnes[Math.floor(n / 2)]!.debut : (d + f) / 2)}</span>}
-          {n > 1 && <span>{legende(f)}</span>}
+          {(n > 1 || d !== f) && <span>{legende(f)}</span>}
         </div>
       </div>
       <div className="fut-lecture">
         <div>
-          <b>{titre(prix, point)}</b>
+          <b>{titre(axe, point)}</b>
           {b ? <div>
             {textes[0] && <span className="text-up">{textes[0]}</span>}
             {textes[1] && <span className="text-down">{textes[1]}</span>}
           </div> : <span>{resume}</span>}
         </div>
+        {executions && n > 1 && <>
+          <Bouton aria-label="Tranche inférieure" disabled={index === 0} onClick={() => choisir(index - 1)}>←</Bouton>
+          <Bouton aria-label="Tranche supérieure" disabled={index === n - 1} onClick={() => choisir(index + 1)}>→</Bouton>
+        </>}
         {detail && <Bouton disabled={!b} onClick={() => detail(point)}>Détail</Bouton>}
       </div>
     </figure>

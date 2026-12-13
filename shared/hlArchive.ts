@@ -64,7 +64,7 @@ export interface ArchivePositionsHl {
   shortUsd: number;
   nbLong: number;
   nbShort: number;
-  /** Seuils par sens. Au-delà de 500 niveaux, prix moyen pondéré de la classe logarithmique. */
+  /** Seuils par sens. Au-delà de 500 niveaux, quantiles des prix distincts et moyenne pondérée. */
   niveaux: { prix: number; prixMin?: number; prixMax?: number; sens: SensArchiveHl; usd: number; nombre: number }[];
   nbNiveaux: number;
   sansSeuil: number;

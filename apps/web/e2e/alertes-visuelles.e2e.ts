@@ -43,6 +43,58 @@ test("un raccourci prépare le niveau, puis seule la validation crée l’alerte
   await p.screenshot({ path: testInfo.outputPath("alertes-bureau.png") });
 });
 
+test("Alert Intelligence mesure le marché d’origine aux seules échéances closes et documentées", async ({ page }, testInfo) => {
+  const heure = 3_600_000;
+  const signal = (alertId: string, ts: number) => {
+    const d = { alertId, ts, valeur: 3, message: "Variation ETH " + alertId };
+    const condition = { type: "variation-pct", fenetreMs: 60_000, seuilPct: 2 };
+    const origine = { ...d, symbol: "ETHUSDT", source: "binance", timeframe: null, condition };
+    return { ...d, preuve: { origine, contexte: { dernierPrix: 100 } } };
+  };
+  // À 30 s dans la minute, seule la clôture précédente est connaissable à l’échéance.
+  const recent = signal("récent", maintenant - 2 * heure + 30_000);
+  const ancien = signal("ancien", maintenant - 26 * heure + 30_000);
+  const journal = [recent, ancien, { alertId: "hérité", ts: maintenant - 28 * heure, valeur: 100, message: "Sans contexte" }];
+  await page.addInitScript(j => localStorage.setItem("axiom:alerts:v1", JSON.stringify({ defs: [], journal: j })), journal);
+  await ouvrir(page);
+  const fins = new Map([
+    [maintenant - 25 * heure - 1, "105"],
+    [maintenant - 22 * heure - 1, null], // Trou à +4 h
+    [maintenant - 2 * heure - 1, "99"],
+    [maintenant - heure - 1, "111"],
+  ]);
+  const requetes: number[] = [];
+  await page.route("**/api.binance.com/api/v3/klines*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("symbol") !== "ETHUSDT" || params.get("interval") !== "1m") return route.fallback();
+    const fin = Number(params.get("endTime"));
+    requetes.push(fin);
+    // La minute précédente est disponible même si celle de l’échéance manque.
+    const prix = fins.get(fin);
+    const bougie = (t: number, p: string) => [t - 59_999, p, p, p, p, "10", t, "1000", 1, "5", "500", "0"];
+    const json = [bougie(fin - 60_000, "150")];
+    if (prix) json.push(bougie(fin, prix));
+    return route.fulfill({ json });
+  });
+  const p = panneau(page);
+  await p.getByRole("button", { name: "Journal (3)" }).click();
+  const lancer = p.getByRole("button", { name: "Analyser les alertes" });
+  await expect(lancer).toBeVisible();
+  expect(requetes).toHaveLength(0);
+  await lancer.click();
+  const bilan = p.getByRole("region", { name: "Alert Intelligence" });
+  await expect(bilan).toContainText("+8.00%"); // Médiane à +1 h des deux variations mesurées
+  await expect(bilan.getByText(/\d+ \/ 3 mesur/)).toHaveText([/2 \/ 3/, /0 \/ 3/, /1 \/ 3/]);
+  const lignes = bilan.getByRole("article");
+  await expect(lignes).toHaveCount(3);
+  await expect(lignes.nth(0)).toContainText(/\+11\.00%.*En attente.*En attente/);
+  await expect(lignes.nth(1)).toContainText(/\+5\.00%.*Indisponible.*-1\.00%/);
+  await expect(lignes.nth(2)).toContainText("Sans preuve");
+  expect(requetes.sort((a, b) => a - b)).toEqual([...fins.keys()]);
+  expect(await bilan.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await bilan.screenshot({ path: testInfo.outputPath("bilan-alertes.png") });
+});
+
 test.describe("suivi tactile", () => {
   test.use({ isMobile: true, hasTouch: true });
   for (const width of [320, 390]) {

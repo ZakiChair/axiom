@@ -16,7 +16,7 @@
  *     instancié À LA DEMANDE et terminé proprement à chaque run.
  *
  * 100 % fonctionnel sans daemon (repli pagination REST directe). Les données du run
- * (bougies, résultat) restent hors du render-loop : le state ne porte que le résultat final.
+ * (bougies, résultat) restent hors du render-loop : le résultat et sa requête ne sont publiés qu’en fin de calcul.
  */
 import { createStore } from "zustand/vanilla";
 import type { Candle, Timeframe } from "@axiom/types";
@@ -758,6 +758,8 @@ export interface BacktestState {
    */
   signatureRun: string | null;
   configRunResultat: ConfigRun | null;
+  /** Entrée exacte du dernier calcul réussi, en mémoire uniquement. */
+  requeteLab: WorkerRequest | null;
   error: string | null;
   note: string | null;
   couvertureFunding: CouvertureFundingBacktest | null;
@@ -906,6 +908,7 @@ export const backtestStore = createStore<BacktestState>((set, get) => ({
   resultat: null,
   signatureRun: null,
   configRunResultat: null,
+  requeteLab: null,
   error: null,
   note: null,
   couvertureFunding: null,
@@ -925,13 +928,14 @@ export const backtestStore = createStore<BacktestState>((set, get) => ({
       ? motifUniteHorsGraphe(unite, "backtest")
       : raisonTimeframeBacktest(regles, config.tf);
     if (incompatibilite) {
-      set({ phase: "error", error: incompatibilite, resultat: null, note: null });
+      set({ phase: "error", error: incompatibilite, resultat: null, requeteLab: null, note: null });
       return;
     }
     set({
       phase: "chargement",
       progress: { recuperees: 0, cible: 0 },
       resultat: null,
+      requeteLab: null,
       error: null,
       note: null,
       couvertureFunding: null,
@@ -1100,6 +1104,7 @@ export const backtestStore = createStore<BacktestState>((set, get) => ({
           set({
             phase: "done",
             resultat: msg.resultat,
+            requeteLab: request,
             signatureRun: signatureRun(config),
             configRunResultat: config,
             ...(entreeOuverture
@@ -1161,6 +1166,7 @@ export const backtestStore = createStore<BacktestState>((set, get) => ({
       phase: "chargement",
       progress: { recuperees: 0, cible: 0 },
       resultat: null,
+      requeteLab: null,
       error: null,
       note: `Précharge 2 ans 1d · ${s.symbol}…`,
     });
@@ -1203,7 +1209,7 @@ export const backtestStore = createStore<BacktestState>((set, get) => ({
     currentRunId++; // invalide les messages en vol
     abort?.abort();
     terminateWorker();
-    set({ phase: "idle" });
+    set({ phase: "idle", requeteLab: null });
   },
 }));
 

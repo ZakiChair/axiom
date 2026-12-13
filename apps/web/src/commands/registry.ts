@@ -483,8 +483,8 @@ export function construireRegistre(): Commande[] {
       mnemonique: "ALRT",
       libelle: "Alertes (focus)",
       categorie: "panneau",
-      motsCles: ["alertes", "alerts", "alarmes", "conditions"],
-      apercu: "Fait défiler jusqu'au panneau des alertes",
+      motsCles: ["alertes", "alerts", "alarmes", "conditions", "alert intelligence", "bilan des alertes"],
+      apercu: "Ouvre les alertes et donne accès au bilan dans le Journal",
       action: () => uiSectionsStore.getState().focus("Alertes"),
     },
     {

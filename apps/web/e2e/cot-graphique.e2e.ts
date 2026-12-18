@@ -183,11 +183,11 @@ for (const largeur of [1280, 390]) {
 
     // Rechargement : le cache local sert la semaine en cours, aucun nouvel appel CFTC.
     await page.reload();
-    const fenetre2 = page.locator('[data-window-id="cot"]');
-    const deja = await fenetre2.isVisible();
-    const f = deja ? fenetre2 : await ouvrirCot(page);
-    await f.getByRole("button", { name: "Graphique", exact: true }).click();
-    await expect(f.getByRole("region", { name: "Graphique COT", exact: true })).toContainText("Exposition au 27 oct. 2026");
+    // La fenêtre est restaurée avant le chargement de son composant.
+    // Relancer COT pendant ce délai refermerait la fenêtre.
+    await expect(fenetre).toBeVisible();
+    await fenetre.getByRole("button", { name: "Graphique", exact: true }).click();
+    await expect(region).toContainText("Exposition au 27 oct. 2026");
     expect(appels).toHaveLength(4);
   });
 }

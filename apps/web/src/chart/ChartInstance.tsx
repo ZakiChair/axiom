@@ -110,6 +110,7 @@ import { alertsStore } from "../store/alerts";
 import { cleMarcheGraphe, indicateursExtension, publierExtension, RELANCE_EXTENSION_MS, surIndicateursAlertes } from "../alerts/amorceGraphe";
 import { MeasureTool } from "./measureTool";
 import { bougieSousReticule, CandleReadout } from "./candleReadout";
+import { useClotures } from "../components/useClotures";
 import { SymbolBanner } from "../components/SymbolBanner";
 import { lireTokenCanvas, rgbaTokenCanvas } from "../lib/canvasTokens";
 import { useMobileLayout } from "../hooks/useMobileLayout";
@@ -705,7 +706,11 @@ function applyChartTheme(chart: KLineChartInstance, chartDom: HTMLElement, hautI
     // 9.8.12 — un override par indicateur serait ignoré.
     indicator: {
       ohlc: { upColor: rgbaTokenCanvas("--up", 0.76, up), downColor: rgbaTokenCanvas("--down", 0.76, down), noChangeColor: textDim },
-      tooltip: { showName: false, showParams: false, text: { color: textDim, family: font, size: 11 } },
+      tooltip: {
+        showName: false, showParams: false, offsetTop: 2, offsetRight: 50,
+        // À 320 px, la chasse fixe doit encore laisser lire « non mesuré » sur AXIS S/R.
+        text: { color: text, family: font, size: font.includes("monospace") ? 11 : 12, marginTop: 2, marginBottom: 2, marginRight: 3 },
+      },
     },
     separator: { color: border },
   });
@@ -842,6 +847,8 @@ export function ChartInstance({
   // live (dispose au démontage → resubscribe + backfill au remontage). `replayLabel`
   // (chaîne primitive) alimente la bannière SANS re-render à chaque tick du curseur.
   const replayGen = useStore(replayStore, (s) => (s.active && s.slot === slot ? s.gen : 0));
+  const clotures = useClotures(exchange, symbol, slot,
+    dataLoad.status === "ready" && sameMarketIdentity(dataLoad.loaded, { exchange, symbol, timeframe }));
   const replayLabel = useStore(replayStore, (s) =>
     s.active && s.slot === slot ? `${s.symbole} · ${s.jour} · ${s.tf}` : "",
   );
@@ -904,7 +911,7 @@ export function ChartInstance({
 
     // En-têtes overlay des panes séparés (croix + drag-reorder) : le contrôleur lit
     // `indicatorsStore` lui-même (pas besoin de brancher `state`).
-    const paneHeaders = new PaneHeaders(chart, container);
+    const paneHeaders = new PaneHeaders(chart, container, clotures.basculer);
     // Légende des indicateurs overlay (EMA/BOLL/VWAP ancré…) sur le pane prix : croix ✕
     // de suppression directe, même cycle de vie que paneHeaders (cf. chart/overlayLegend.ts).
     const overlayLegend = new OverlayLegend(chart, container);
@@ -1269,13 +1276,18 @@ export function ChartInstance({
 
     // Indicateurs : abonnement qui CAPTURE `exchange` (recréé à chaque changement de données
     // pour lire la bonne source). Chaque slot calcule sur SON buffer.
-    // Réconcilier les légendes APRÈS la création des panes. Sinon le bouton de l'instance
-    // réaffichée reste invisible jusqu'à la prochaine bougie, voire indéfiniment marché fermé.
+    // KLineChart 9 termine la géométrie des panneaux dans une promesse après
+    // createIndicator. Mesurés tout de suite, leurs en-têtes se superposent en
+    // (2, 2) jusqu'au tick suivant, indéfiniment sur un marché fermé.
+    const placerLegendes = createRafThrottle(() => {
+      indicators.rafraichirHauteurs();
+      paneHeaders.sync();
+      overlayLegend.sync();
+    }, { minIntervalMs: 0 });
     const synchroniserCalques = (bougies: Candle[], forcer = false) => {
       const visibles = indicatorsStore.getState().indicators.filter((i) => !i.masque);
       indicators.sync(visibles, bougies, exchange, forcer);
-      paneHeaders.sync();
-      overlayLegend.sync();
+      placerLegendes.trigger();
     };
     const unsubscribeIndicators = indicatorsStore.subscribe(() => synchroniserCalques(store.getState().candles));
 
@@ -1409,41 +1421,40 @@ export function ChartInstance({
       retirerProfilHl = profilPrixHlStore.subscribe(synchroniserProfil);
       synchroniserProfil();
 
-      // Heatmap liquidations 2D (canvas) : lit le buffer d'événements publié par le singleton
-      // WS de liquidationMarkers ; la bascule LIQMARK pilote son activation. Chargement
-      // PARESSEUX : la classe n'est importée qu'à la première activation (défaut OFF) —
-      // le canvas et les stores restent, seul le contrôleur attend.
+      // Une seule instance pour les trois couches. Pendant l'import, les bascules
+      // peuvent changer ou le graphe peut disparaître. Relire la demande à l'arrivée.
+      let chargementLiqHeat = false;
+      const carteDemandee = () => !cancelled && (
+        liqMarksStore.getState().actif || liqEstStore.getState().actif || hlLiqStore.getState().actif
+      );
       const assurerLiqHeat = async (): Promise<void> => {
-        if (liqHeat !== null || cancelled) return;
-        const { LiquidationHeatController } = await import("./liquidationHeat");
-        if (cancelled) return;
-        liqHeat = new LiquidationHeatController(chart, container, liqCanvas);
-        liqHeat.setEnabled(liqMarksStore.getState().actif);
-      };
-      unsubscribeLiqHeat = liqMarksStore.subscribe((state) => {
-        if (!state.actif) {
-          liqHeat?.setEnabled(false);
-          return;
+        if (liqHeat || chargementLiqHeat || !carteDemandee()) return;
+        chargementLiqHeat = true;
+        try {
+          const { LiquidationHeatController } = await import("./liquidationHeat");
+          if (!carteDemandee()) return;
+          liqHeat = new LiquidationHeatController(chart, container, liqCanvas);
+          liqHeat.setEnabled(liqMarksStore.getState().actif);
+        } catch {
+          liqHeat?.dispose();
+          liqHeat = null;
+          if (carteDemandee()) pousserToast("Carte des liquidations indisponible. Rechargez la page pour réessayer.");
+        } finally {
+          chargementLiqHeat = false;
         }
-        void assurerLiqHeat().then(() => liqHeat?.setEnabled(true));
+      };
+      unsubscribeLiqHeat = liqMarksStore.subscribe((state, precedent) => {
+        if (state.actif === precedent.actif) return;
+        if (liqHeat) liqHeat.setEnabled(state.actif);
+        else if (state.actif) void assurerLiqHeat();
       });
-      // Les couches sœurs LIQEST / LIQHL partagent le MÊME contrôleur (reconcile()
-      // interne) mais ne passent pas par setEnabled : on instancie donc le contrôleur
-      // dès que l'UNE des trois bascules passe ON, sinon LIQEST/LIQHL resteraient sans
-      // rendu tant que LIQMARK n'a jamais été activé.
-      unsubscribeLiqHeatEst = liqEstStore.subscribe((state) => {
-        if (state.actif) void assurerLiqHeat();
-      });
-      unsubscribeLiqHeatHl = hlLiqStore.subscribe((state) => {
-        if (state.actif) void assurerLiqHeat();
-      });
-      if (
-        liqMarksStore.getState().actif ||
-        liqEstStore.getState().actif ||
-        hlLiqStore.getState().actif
-      ) {
-        void assurerLiqHeat();
-      }
+      // Une fois monté, le contrôleur suit lui-même LIQEST et LIQHL.
+      const activerCouche = (state: { actif: boolean }, precedent: { actif: boolean }) => {
+        if (state.actif && !precedent.actif) void assurerLiqHeat();
+      };
+      unsubscribeLiqHeatEst = liqEstStore.subscribe(activerCouche);
+      unsubscribeLiqHeatHl = hlLiqStore.subscribe(activerCouche);
+      void assurerLiqHeat();
 
       // Heatmap de liquidité du carnet (BOOK) : chargement PARESSEUX comme la heatmap des
       // liquidations. Le module importé démarre lui-même l'échantillonnage (buffer de
@@ -1849,6 +1860,7 @@ export function ChartInstance({
       cancelled = true;
       annulerDelaiBackfill?.();
       pagination.abort();
+      placerLegendes.dispose();
       indicators.dispose();
       unsubscribeIndicators();
       unsubscribeExtensionChaud?.();
@@ -1914,6 +1926,7 @@ export function ChartInstance({
     // (pointer-events:none → pan/zoom passent au graphe). Clic = focus de ce slot.
     <div
       ref={containerRef}
+      data-clotures={clotures.disponible}
       data-mobile={mobile}
       data-unite={estSerieDominance ? "%" : undefined}
       className={`relative h-full w-full bg-bg ${isFocus && layout !== "1" ? "ring-1 ring-accent/70 ring-inset" : ""}`}
@@ -1944,7 +1957,7 @@ export function ChartInstance({
       {/* Le profil a sa propre bande après l'axe. Le moteur garde la main sur le zoom et le défilement. */}
       {/* Les chiffres tabulaires du terminal élargissent le texte du canvas à l'écran, mais
           pas celui qui le mesure hors DOM (annotations AXIS). Garder la même police sur les deux. */}
-      <div ref={chartRef} className="absolute inset-0 touch-none"
+      <div ref={chartRef} className="axiom-kline absolute inset-0 touch-none"
         style={{ right: profilVisible ? "clamp(44px, 14%, 156px)" : 0, fontVariantNumeric: "normal" }} />
       {/* Bannière REPLAY (roadmap 4.4) : visible tant que ce slot rejoue un jour passé. */}
       {replayLabel !== "" && (
@@ -1961,7 +1974,7 @@ export function ChartInstance({
         </div>
       )}
       {isMaster ? (
-        <SymbolBanner />
+        <SymbolBanner onClotures={clotures.disponible ? clotures.basculer : undefined} />
       ) : (
         <SecondaryHeader
           exchange={exchange}
@@ -1989,6 +2002,7 @@ export function ChartInstance({
           PARTIAL · {MESSAGE_LIMITE_KRAKEN}
         </div>
       )}
+      {clotures.fiche}
       <ChartDataStatusOverlay
         key={dataLoad.requestId}
         state={dataLoad}

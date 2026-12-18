@@ -66,7 +66,7 @@ import { denominateurStore } from "./denominateur";
 import { DENOMINATEURS, type DenominateurId } from "../data/ratio";
 import { uiSectionsStore } from "./ui-sections";
 import { priceScaleStore, type PriceScaleType } from "../chart/Chart";
-import { liqMarksStore, type LiqHeatMode, type Granularite } from "../chart/liquidationMarkers";
+import { liqMarksStore, type LiqHeatMode, type LiqMarksState, type Granularite } from "../chart/liquidationMarkers";
 import { liqEstStore, LEVIERS } from "../chart/liquidationEstimates";
 import { hlLiqStore } from "../data/hyperliquidLiq";
 import { distOverlayStore } from "../chart/distLignes";
@@ -426,6 +426,7 @@ interface PersistedSession {
   liqGranularite: Granularite;
   /** Bascule des bulles de clusters de liquidations sur le graphe (rayon ∝ √notionnel). */
   liqBulles: boolean;
+  liqDensite: LiqMarksState["densite"];
   /** Bascule niveaux de liquidation estimés (chart/liquidationEstimates). */
   liqEstimates: boolean;
   /** Leviers cochés du modèle de niveaux estimés (sous-ensemble NON VIDE de LEVIERS). */
@@ -466,6 +467,7 @@ function currentSession(): PersistedSession {
     liqHeatmapMode: liqMarksStore.getState().mode,
     liqGranularite: liqMarksStore.getState().granularite,
     liqBulles: liqMarksStore.getState().bulles,
+    liqDensite: liqMarksStore.getState().densite,
     liqEstimates: liqEstStore.getState().actif,
     liqLeviers: liqEstStore.getState().leviers,
     liqHl: hlLiqStore.getState().actif,
@@ -520,6 +522,7 @@ function hydrateSession(): void {
   }
   // Bulles de clusters : valeur non booléenne → ignorée (reste le défaut true).
   if (typeof p.liqBulles === "boolean") liqMarksStore.getState().setBulles(p.liqBulles);
+  if (p.liqDensite === "pics" || p.liqDensite === "detail") liqMarksStore.getState().setDensite(p.liqDensite);
   if (typeof p.liqEstimates === "boolean") liqEstStore.getState().setActif(p.liqEstimates);
   // Leviers estimés : garder les nombres ∈ LEVIERS ; non vide (le setter réordonne
   // canoniquement et ignore une liste vide/invalide — garde : au moins un levier reste).

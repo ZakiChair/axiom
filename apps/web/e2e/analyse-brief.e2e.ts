@@ -57,13 +57,9 @@ test("BRIEF actualise, conserve une référence, compare et réhydrate sans inve
 
   await page.reload();
   await expect(page.getByRole("button", { name: /^Indicateurs/ })).toBeVisible();
-  const fenetre = page.locator('[data-window-id="brief"]');
-  if (!(await fenetre.isVisible())) {
-    await page.keyboard.press("ControlOrMeta+k");
-    await page.getByPlaceholder(/^Commande/).fill("BRIEF");
-    await page.keyboard.press("Enter");
-  }
-  await expect(fenetre).toBeVisible();
+  // BRIEF est restaurée avant le rendu. Attendre le montage différé de la fenêtre,
+  // car rejouer sa commande pendant ce délai refermerait la fenêtre restaurée.
+  await expect(page.locator('[data-window-id="brief"]')).toBeVisible();
   const sectionRechargee = page.getByRole("region", { name: "Analyse multidomaine" });
   await expect(sectionRechargee).toContainText("Référence enregistrée");
   await expect(sectionRechargee.getByRole("button", { name: "Voir CHAIN" }).first()).toBeVisible();

@@ -51,6 +51,14 @@ describe("correspondAlias", () => {
     expect(correspondAlias("rsi", normaliser("surachat"))).toBe(true);
   });
 
+  it("retrouve les deux panneaux qui donnent accès aux clôtures", () => {
+    for (const id of ["liqParBougie", "liquidationsOi"]) {
+      for (const terme of ["long clôturé", "short cloturé", "longs clôturés", "shorts cloturés", "clôtures hors liquidation"]) {
+        expect(correspondAlias(id, normaliser(terme)), terme).toBe(true);
+      }
+    }
+  });
+
   it("ignore les accents de la requête", () => {
     expect(correspondAlias("historicalVol", normaliser("volatilité réalisée"))).toBe(true);
   });

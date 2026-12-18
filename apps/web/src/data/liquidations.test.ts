@@ -1,7 +1,7 @@
 /**
  * Liquidations multi-exchange — parse pur + convention de côté figée contre une inversion
  * silencieuse ; résumé notionnel. Deux venues :
- *  - Bybit (S=Sell→long liquidé, S=Buy→short liquidé) ;
+ *  - Bybit (S=Sell→short liquidé, S=Buy→long liquidé) ;
  *  - OKX (canal liquidation-orders : posSide PRIORITAIRE, repli side ; sz en CONTRATS → qty = sz × ctVal).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,11 +16,11 @@ import {
 } from "./liquidations";
 
 describe("parseBybitLiquidation", () => {
-  it("S=Sell (taker vend) => position LONGUE liquidée", () => {
-    expect(parseBybitLiquidation({ T: 1000, s: "BTCUSDT", S: "Sell", v: "2", p: "100" })?.side).toBe("long");
+  it("S=Sell => position COURTE liquidée", () => {
+    expect(parseBybitLiquidation({ T: 1000, s: "BTCUSDT", S: "Sell", v: "2", p: "100" })?.side).toBe("short");
   });
-  it("S=Buy (taker rachète) => position COURTE liquidée", () => {
-    expect(parseBybitLiquidation({ T: 1000, s: "BTCUSDT", S: "Buy", v: "2", p: "100" })?.side).toBe("short");
+  it("S=Buy => position LONGUE liquidée", () => {
+    expect(parseBybitLiquidation({ T: 1000, s: "BTCUSDT", S: "Buy", v: "2", p: "100" })?.side).toBe("long");
   });
   it("marque la venue « bybit »", () => {
     expect(parseBybitLiquidation({ T: 1, s: "BTCUSDT", S: "Sell", v: "1", p: "100" })?.venue).toBe("bybit");
@@ -173,7 +173,7 @@ describe("subscribeLiquidations — garde anti-course OKX (cb après unsubscribe
         topic: "allLiquidation.BTCUSDT",
         data: [{ T: 1000, s: "BTCUSDT", S: "Sell", v: "2", p: "100" }],
       }));
-      expect(cb).toHaveBeenCalledWith({ time: 1000, side: "long", qty: 2, price: 100, notionalUsd: 200, venue: "bybit" });
+      expect(cb).toHaveBeenCalledWith({ time: 1000, side: "short", qty: 2, price: 100, notionalUsd: 200, venue: "bybit" });
     } finally {
       stop();
     }

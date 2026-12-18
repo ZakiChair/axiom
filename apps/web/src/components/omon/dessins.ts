@@ -15,12 +15,14 @@ import type { SegmentVolForward } from "../../data/volForward";
 import { intensiteCellule, type GrilleOi } from "../../data/oiHeatmap";
 import type { CelluleDeltaOi } from "../../data/deltaOiStrikes";
 import { formatUsd } from "../../lib/format";
-import { lireTokenCanvas, POLICE_CANVAS, rgbaTokenCanvas } from "../../lib/canvasTokens";
+import { lireTokenCanvas, rgbaTokenCanvas } from "../../lib/canvasTokens";
 import { indicesVisibles, valeurVersPixel, type Domaine } from "../../lib/domaineAxe";
+
+const POLICE_CANVAS = "12px ui-sans-serif, system-ui, sans-serif";
 
 /** Formatte un strike de façon compacte (ex. 78 000 → 78K ; 44,5 reste « 44.5 », distinct de 45). */
 export function formatStrike(v: number): string {
-  if (v >= 1000) return `${(v / 1000).toFixed(0)}K`;
+  if (v >= 1000) return `${Number((v / 1000).toFixed(3))}K`;
   if (!Number.isInteger(v)) return String(Number(v.toFixed(2)));
   return v.toFixed(v < 10 ? 1 : 0);
 }
@@ -29,7 +31,7 @@ export function formatStrike(v: number): string {
 
 // Marges du plot du smile — partagées avec le curseur du composant hôte (onSurvolSmile) pour
 // que la conversion pixel↔strike du survol retombe EXACTEMENT sur la zone tracée par px(s).
-export const SMILE_PAD_L = 40;
+export const SMILE_PAD_L = 52;
 export const SMILE_PAD_R = 10;
 
 /**
@@ -55,7 +57,7 @@ export function dessinerSmile(
 
   const padL = SMILE_PAD_L;
   const padR = SMILE_PAD_R;
-  const padT = 12;
+  const padT = 38;
   const padB = 22;
   const plotW = Math.max(1, cssW - padL - padR);
   const plotH = Math.max(1, cssH - padT - padB);
@@ -64,8 +66,8 @@ export function dessinerSmile(
   const couleurDim = lireTokenCanvas("--text-dim", "#9ca3af");
   const couleurBordure = lireTokenCanvas("--border", "#262626");
   const couleurSerie3 = lireTokenCanvas("--serie-3", "#f59e0b");
-  const couleurUp = lireTokenCanvas("--up", "#2dc08e");
-  const couleurDown = lireTokenCanvas("--down", "#f92855");
+  const couleurCall = lireTokenCanvas("--serie-1", "#a78bfa");
+  const couleurPut = lireTokenCanvas("--serie-2", "#f9cb58");
   const couleurBg = lireTokenCanvas("--bg", "#0a0a0a");
 
   // Triées par strike croissant : contrat requis par indicesVisibles (fenêtre de zoom).
@@ -75,7 +77,7 @@ export function dessinerSmile(
   if (finiesTri.length === 0) {
     ctx.fillStyle = couleurDim;
     ctx.font = POLICE_CANVAS;
-    ctx.fillText("Pas d'IV pour cette échéance…", padL, padT + plotH / 2);
+    ctx.fillText("Volatilité indisponible", padL, padT + plotH / 2);
     return;
   }
   const { debut, fin } = indicesVisibles(finiesTri, (p) => p.strike, domaine);
@@ -84,7 +86,11 @@ export function dessinerSmile(
   const ivs = finies.map((p) => p.markIv);
   let yMin = Math.min(...ivs);
   let yMax = Math.max(...ivs);
-  if (yMax === yMin) yMax = yMin + 1;
+  if (yMax - yMin < 1) {
+    const centre = (yMin + yMax) / 2;
+    yMin = centre - 0.5;
+    yMax = centre + 0.5;
+  }
   const marge = (yMax - yMin) * 0.1;
   yMin = Math.max(0, yMin - marge);
   yMax += marge;
@@ -103,12 +109,19 @@ export function dessinerSmile(
     ctx.moveTo(padL, y);
     ctx.lineTo(cssW - padR, y);
     ctx.stroke();
-    ctx.fillText(`${val.toFixed(0)}%`, 4, y + 3);
+    ctx.fillText(`${val.toFixed(yMax - yMin < 4 ? 1 : 0)}%`, 2, y + 4);
   }
   // Étiquettes X (strike min / max du domaine visible).
   ctx.fillText(formatStrike(domaine.min), padL, cssH - 6);
   const txtMax = formatStrike(domaine.max);
   ctx.fillText(txtMax, cssW - padR - ctx.measureText(txtMax).width, cssH - 6);
+  const pas = plotW > 380 ? 4 : 2;
+  for (let i = 1; i < pas; i++) {
+    const x = domaine.min + i * (domaine.max - domaine.min) / pas;
+    const label = formatStrike(x);
+    const largeur = ctx.measureText(label).width;
+    if (largeur * 1.65 < plotW / pas) ctx.fillText(label, px(x) - largeur / 2, cssH - 6);
+  }
 
   /**
    * Repère vertical (sous-jacent / max pain). Le trait pointillé démarre SOUS la bande
@@ -127,8 +140,8 @@ export function dessinerSmile(
     ctx.lineTo(x, padT + plotH);
     ctx.stroke();
     ctx.setLineDash([]);
-    const lx = Math.min(x + 3, cssW - padR - 30);
     const larg = ctx.measureText(etiquette).width;
+    const lx = Math.min(x + 3, cssW - padR - larg);
     ctx.fillStyle = couleurBg;
     ctx.fillRect(lx - 2, yLibelle - 8, larg + 4, 12);
     ctx.fillStyle = couleur;
@@ -137,31 +150,35 @@ export function dessinerSmile(
   // Étager les libellés quand max pain et sous-jacent sont proches (sinon ils se chevauchent).
   const xSj = Number.isFinite(underlying) ? px(underlying) : NaN;
   const xMp = maxPain !== null && Number.isFinite(maxPain) ? px(maxPain) : NaN;
-  const proches = Number.isFinite(xSj) && Number.isFinite(xMp) && Math.abs(xSj - xMp) < 42;
-  repere(underlying, couleurDim, "sj", padT + 9);
-  if (maxPain !== null) repere(maxPain, couleurSerie3, "max pain", proches ? padT + 22 : padT + 9);
+  const proches = Number.isFinite(xSj) && Number.isFinite(xMp) && Math.abs(xSj - xMp) < 120;
+  repere(underlying, couleurDim, "Terme", 12);
+  if (maxPain !== null) repere(maxPain, couleurSerie3, "Max pain", proches ? 28 : 12);
 
   /** Trace une série (calls ou puts) : ligne + points. */
-  const tracer = (serie: OptionPoint[], couleur: string) => {
+  const tracer = (serie: OptionPoint[], couleur: string, pointille: boolean) => {
     const pts = serie
       .filter((p) => Number.isFinite(p.markIv) && p.markIv > 0)
       .sort((a, b) => a.strike - b.strike)
       .map((p) => ({ x: px(p.strike), y: py(p.markIv) }));
     if (pts.length === 0) return;
     ctx.strokeStyle = couleur;
-    ctx.lineWidth = 1.4;
+    // À strike égal, les deux IV mark coïncident souvent. Conserver les
+    // deux tracés perceptibles même quand les valeurs sont identiques.
+    ctx.lineWidth = pointille ? 2 : 2.6;
+    ctx.setLineDash(pointille ? [5, 5] : []);
     ctx.beginPath();
     pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
     ctx.stroke();
+    ctx.setLineDash([]);
     ctx.fillStyle = couleur;
     for (const p of pts) {
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, pointille ? 1.6 : 2.9, 0, Math.PI * 2);
       ctx.fill();
     }
   };
-  tracer(finies.filter((p) => p.type === "call"), couleurUp);
-  tracer(finies.filter((p) => p.type === "put"), couleurDown);
+  tracer(finies.filter((p) => p.type === "call"), couleurCall, false);
+  tracer(finies.filter((p) => p.type === "put"), couleurPut, true);
 }
 
 /**
@@ -193,7 +210,7 @@ export interface SurvolHeatmap {
 // Marges du plot de la heatmap — partagées entre le dessin (dessinerHeatmapOi) et l'inversion
 // pixel→cellule du survol (onSurvolHeatmap) : même modèle que SMILE_PAD_L/R, pour que les deux
 // retombent EXACTEMENT sur la même géométrie (sinon le tooltip dérive du tracé).
-export const HEATMAP_PAD_L = 46;
+export const HEATMAP_PAD_L = 53;
 export const HEATMAP_PAD_R = 10;
 export const HEATMAP_PAD_T = 12;
 export const HEATMAP_PAD_B = 22;
@@ -235,8 +252,6 @@ export function dessinerHeatmapOi(
   const plotH = Math.max(1, cssH - padT - padB);
 
   const couleurDim = lireTokenCanvas("--text-dim", "#9ca3af");
-  const couleurAccent = lireTokenCanvas("--accent", "#38bdf8");
-
   ctx.font = POLICE_CANVAS;
 
   const echeances = grille.echeances;
@@ -250,7 +265,7 @@ export function dessinerHeatmapOi(
   }
   if (metrique === "doi" && deltaOi === null) {
     ctx.fillStyle = couleurDim;
-    ctx.fillText("ΔOI non mesuré : aucun instantané de référence pour ce jour.", padL, padT + plotH / 2);
+    ctx.fillText("Référence ΔOI absente", padL, padT + plotH / 2);
     return;
   }
 
@@ -271,7 +286,7 @@ export function dessinerHeatmapOi(
       ctx.fillStyle = c.delta > 0
         ? rgbaTokenCanvas("--accent", 0.1 + 0.85 * intensite, "#38bdf8")
         : rgbaTokenCanvas("--ui-amber", 0.1 + 0.85 * intensite, "#f59e0b");
-      ctx.fillRect(padL + ci * colW, padT + ri * rowH, colW, rowH);
+      ctx.fillRect(padL + ci * colW, padT + ri * rowH, colW - (colW > 4 ? 1 : 0), rowH - (rowH > 4 ? 1 : 0));
       if (c.nouveau) {
         ctx.fillStyle = couleurDim;
         ctx.beginPath();
@@ -297,11 +312,13 @@ export function dessinerHeatmapOi(
     const token = metrique === "gex" ? (c.gex >= 0 ? "--up" : "--down") : "--accent";
     const repli = metrique === "gex" ? (c.gex >= 0 ? "#2dc08e" : "#f92855") : "#38bdf8";
     ctx.fillStyle = rgbaTokenCanvas(token, alpha, repli);
-    ctx.fillRect(padL + ci * colW, padT + ri * rowH, colW, rowH);
+    ctx.fillRect(padL + ci * colW, padT + ri * rowH, colW - (colW > 4 ? 1 : 0), rowH - (rowH > 4 ? 1 : 0));
   }
 
   // Marqueur ◆ du max pain par colonne (strike de bande le plus proche du max pain de l'échéance).
-  ctx.fillStyle = couleurAccent;
+  ctx.fillStyle = lireTokenCanvas("--text", "#eeeeee");
+  ctx.strokeStyle = lireTokenCanvas("--bg", "#15171c");
+  ctx.lineWidth = 1;
   for (let ci = 0; ci < echeances.length; ci++) {
     const exp = echeances[ci];
     if (exp === undefined) continue;
@@ -328,6 +345,7 @@ export function dessinerHeatmapOi(
     ctx.lineTo(cx - r, cy);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
   }
 
   // Ligne horizontale pointillée du spot (interpolée sur l'axe ordinal des strikes).
@@ -358,8 +376,11 @@ export function dessinerHeatmapOi(
       ctx.lineTo(cssW - padR, ySpot);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = couleurDim;
-      ctx.fillText("spot", cssW - padR - 24, Math.max(padT + 8, ySpot - 2));
+      const y = Math.max(padT + 8, ySpot - 2);
+      ctx.fillStyle = lireTokenCanvas("--bg", "#15171c");
+      ctx.fillRect(cssW - padR - 37, y - 11, 37, 14);
+      ctx.fillStyle = lireTokenCanvas("--text", "#eeeeee");
+      ctx.fillText("Spot", cssW - padR - 33, y);
     }
   }
 
@@ -368,7 +389,7 @@ export function dessinerHeatmapOi(
     const ci = indexEcheance.get(survol.expiryMs);
     const ri = indexBande.get(survol.strike);
     if (ci !== undefined && ri !== undefined) {
-      ctx.strokeStyle = couleurAccent;
+      ctx.strokeStyle = lireTokenCanvas("--text", "#eeeeee");
       ctx.lineWidth = 1.5;
       ctx.strokeRect(padL + ci * colW + 0.5, padT + ri * rowH + 0.5, colW - 1, rowH - 1);
     }
@@ -384,13 +405,13 @@ export function dessinerHeatmapOi(
   }
 
   // Étiquettes X (échéances, jours restants) — sous-échantillonnées si les colonnes sont étroites.
-  const pasX = colW < 34 ? 2 : 1;
+  const pasX = Math.max(1, Math.ceil(42 / colW));
   for (let ci = 0; ci < echeances.length; ci += pasX) {
     const exp = echeances[ci];
     if (exp === undefined) continue;
     const txt = joursAvant(exp);
     const cx = padL + (ci + 0.5) * colW - ctx.measureText(txt).width / 2;
-    ctx.fillText(txt, Math.max(padL, cx), cssH - 6);
+    ctx.fillText(txt, Math.max(padL, Math.min(cx, cssW - ctx.measureText(txt).width)), cssH - 6);
   }
 }
 
@@ -399,8 +420,8 @@ export function dessinerHeatmapOi(
 // Marges du plot de la term structure — axe IV à gauche, axe RR25 à droite (d'où padR large) ;
 // partagées entre le dessin (dessinerTermIv), l'inversion pixel→échéance du survol (onSurvolTermIv)
 // et le positionnement de l'infobulle (leçon HEATMAP_PAD : même géométrie des deux côtés).
-export const TERMIV_PAD_L = 40;
-export const TERMIV_PAD_R = 42;
+export const TERMIV_PAD_L = 52;
+export const TERMIV_PAD_R = 48;
 export const TERMIV_PAD_T = 14;
 export const TERMIV_PAD_B = 22;
 
@@ -450,7 +471,7 @@ export function dessinerTermIv(
   if (points.length === 0) {
     ctx.fillStyle = couleurDim;
     ctx.font = POLICE_CANVAS;
-    ctx.fillText("Pas de données de term structure…", padL, padT + plotH / 2);
+    ctx.fillText("Volatilité indisponible", padL, padT + plotH / 2);
     return;
   }
 
@@ -469,7 +490,7 @@ export function dessinerTermIv(
     ivMin = Math.min(ivMin, s.sigmaFwd);
     ivMax = Math.max(ivMax, s.sigmaFwd);
   }
-  if (ivMax === ivMin) ivMax = ivMin + 1;
+  ivMax = Math.max(ivMax, ivMin + 1);
   const margeIv = (ivMax - ivMin) * 0.1;
   ivMin = Math.max(0, ivMin - margeIv);
   ivMax += margeIv;
@@ -483,7 +504,7 @@ export function dessinerTermIv(
   if (aRr25) {
     rrMin = Math.min(0, ...rrs);
     rrMax = Math.max(0, ...rrs);
-    if (rrMax === rrMin) rrMax = rrMin + 1;
+    rrMax = Math.max(rrMax, rrMin + 0.25);
     const margeRr = (rrMax - rrMin) * 0.1;
     rrMin -= margeRr;
     rrMax += margeRr;
@@ -510,7 +531,7 @@ export function dessinerTermIv(
     ctx.lineTo(cssW - padR, y);
     ctx.stroke();
     ctx.fillStyle = couleurDim;
-    ctx.fillText(`${niv.iv.toFixed(0)}%`, 4, y + 3);
+    ctx.fillText(`${niv.iv.toFixed(ivMax - ivMin < 4 ? 1 : 0)}%`, 4, y + 3);
     if (aRr25) {
       const txt = `${niv.rr >= 0 ? "+" : ""}${niv.rr.toFixed(1)}`;
       ctx.fillStyle = niv.rr >= 0 ? couleurUp : couleurDown;
@@ -621,15 +642,15 @@ export function dessinerTermIv(
     const premier = points[0]?.ivAtm ?? NaN;
     const dernier = points[n - 1]?.ivAtm ?? NaN;
     if (Number.isFinite(premier) && Number.isFinite(dernier)) {
-      const txt = dernier >= premier ? "contango IV" : "backwardation IV";
+      const txt = dernier === premier ? "Extrémités égales" : dernier > premier ? "IV plus haute à long terme" : "IV plus haute à court terme";
       ctx.fillStyle = couleurDim;
-      ctx.fillText(txt, padL, padT - 2);
+      if (ctx.measureText(txt).width <= plotW) ctx.fillText(txt, padL, padT - 2);
     }
   }
 
   // Étiquettes X (échéances) — sous-échantillonnées si les colonnes sont étroites.
   ctx.fillStyle = couleurDim;
-  const pasX = colW < 34 ? 2 : 1;
+  const pasX = Math.max(1, Math.ceil(42 / colW));
   for (let i = 0; i < n; i += pasX) {
     const p = points[i];
     if (!p) continue;

@@ -5,6 +5,8 @@ import { TableTriable, type ColonneTable } from "../TableTriable";
 
 interface Props {
   compacte?: boolean;
+  /** Dans les petites fenêtres, les trois horloges restent dans le volet de contexte. */
+  etroite?: boolean;
   devise: "BTC" | "ETH";
   resume: MarcheOptions;
   loading: boolean;
@@ -27,10 +29,11 @@ const COLONNES: ColonneTable<EcheanceMarcheOptions>[] = [
   { id: "dex", label: "DEX $", align: "right", largeur: "78px", rendu: (e) => formatUsd(e.dexUsd) },
 ];
 
-export function ResumeMarcheOptions({ compacte = false, devise, resume, loading, erreur, majTs, observedAt, nowMs, onRefresh }: Props) {
+export function ResumeMarcheOptions({ compacte = false, etroite = false, devise, resume, loading, erreur, majTs, observedAt, nowMs, onRefresh }: Props) {
   const age = majTs === null ? null : nowMs - Math.min(majTs, observedAt ?? majTs);
   const perime = age !== null && age > 4 * 60_000;
   const present = majTs !== null && resume.echeances.length > 0;
+  const horlogesRepliees = compacte && etroite && present;
   // Tolère seulement le bruit d’addition flottante, pas une vraie lacune masquée par l’arrondi.
   const couverturePartielle = resume.couvertureOiPct !== null && resume.couvertureOiPct < 100 - 1e-9;
   const couvertureCompacte = resume.couvertureOiPct === null ? "indisponible"
@@ -65,7 +68,7 @@ export function ResumeMarcheOptions({ compacte = false, devise, resume, loading,
     </>
   );
   const heures = (
-    <div className={compacte ? "flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-[10px] text-text-dim" : "mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-text-dim"}>
+    <div className={compacte ? "omon-horaires flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-[10px] text-text-dim" : "mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-text-dim"}>
         <span>Observé : {observedAt === null ? "heure non fournie" : <time dateTime={new Date(observedAt).toISOString()} title={new Date(observedAt).toISOString()}>{heure(observedAt)}</time>}</span>
         <span>Reçu : {majTs === null ? "—" : <time data-reception dateTime={new Date(majTs).toISOString()} title={new Date(majTs).toISOString()}>{heure(majTs)}</time>}</span>
         <span>Calculé : {heure(nowMs)}</span>
@@ -77,20 +80,25 @@ export function ResumeMarcheOptions({ compacte = false, devise, resume, loading,
   );
   return (
     <section aria-label={`Marché options ${devise}`} className={compacte ? "mb-2 rounded-md border border-border bg-bg px-2 py-1.5 text-[11px]" : "mb-3 rounded-md border border-border bg-bg p-2.5 text-[11px]"}>
-      <div className={compacte ? "flex flex-wrap items-center gap-x-3 gap-y-1" : "flex flex-wrap items-center justify-between gap-2"}>
-        <span className={compacte ? "whitespace-nowrap font-medium text-text" : "font-medium text-text"}>Deribit {devise}{compacte && " · inverses"}</span>
-        {compacte && heures}
+      <div className={compacte ? "omon-source" : "flex flex-wrap items-center justify-between gap-2"}>
+        <span className="font-medium text-text">
+          Deribit {devise}{horlogesRepliees ? <span className="omon-recu"> · reçu à {heure(majTs)}</span> : compacte ? " · inverses" : ""}
+        </span>
+        {compacte && !horlogesRepliees && heures}
         <Bouton className={compacte ? "ml-auto" : undefined} onClick={onRefresh} disabled={loading} aria-label="Actualiser les options">{loading ? "Chargement…" : "↻ Actualiser"}</Bouton>
       </div>
       {!compacte && heures}
       {perime && <p className="mt-1 text-warn" role="status">Instantané périmé : plus de 4 min sans données récentes.</p>}
       {erreur && <p className="mt-1 text-warn" role="status">{erreur} {majTs !== null ? "Dernier instantané conservé ; échéances expirées retirées." : "Données indisponibles."}</p>}
       {compacte && present && avertissementCouverture}
+      {horlogesRepliees && (couverturePartielle || resume.couvertureOiPct === null) &&
+        <p className="mt-1 text-warn">Couverture du modèle sur l’intérêt ouvert connu · {couvertureCompacte}</p>}
       {!present ? (
         <p className="mt-2 text-text-dim">{loading ? "Chargement de la chaîne d’options…" : majTs === null ? "Données indisponibles." : "Aucune échéance active dans le dernier instantané."}</p>
       ) : compacte ? (
         <details className="mt-1 border-t border-border pt-0.5">
-          <summary className="cursor-pointer text-text-dim">Contexte de chaîne</summary>
+          <summary className="cursor-pointer text-text-dim"><span>Contexte de chaîne</span> · toutes échéances</summary>
+          {horlogesRepliees && heures}
           {contexte}
           {perimetre}
         </details>

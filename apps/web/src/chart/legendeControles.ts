@@ -16,7 +16,7 @@
 import { NB_COULEURS_SERIE } from "../store/indicators";
 
 /** Taille des cibles de clic (px) — au-dessus des ~14 px précédents (loi de Fitts). */
-const CIBLE = "min-h-[18px] min-w-[18px]";
+const CIBLE = "min-h-[22px] min-w-[22px]";
 
 /** Les légendes sont impératives : leur taille suit celle du slot au redimensionnement. */
 export function adapterCiblesTactiles(parent: HTMLElement, mobile: boolean): void {
@@ -65,6 +65,7 @@ export function creerLibelle(label: string): HTMLSpanElement {
   const s = document.createElement("span");
   s.setAttribute("data-role", "label");
   s.className = "max-w-[150px] truncate";
+  s.title = label;
   s.textContent = label;
   return s;
 }
@@ -72,7 +73,11 @@ export function creerLibelle(label: string): HTMLSpanElement {
 /** Met à jour le libellé d'un élément de légende (édition des params). */
 export function majLibelle(parent: HTMLElement, label: string): void {
   const s = parent.querySelector<HTMLSpanElement>("[data-role=label]");
-  if (s) s.textContent = label;
+  if (s) {
+    s.title = label;
+    s.textContent = label;
+  }
+  parent.querySelector("button[data-role=outils]")?.setAttribute("aria-label", `Commandes de ${label}`);
 }
 
 /**

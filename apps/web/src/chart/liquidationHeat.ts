@@ -23,7 +23,6 @@ import {
   VIRIDIS,
   liqEventsStore,
   liqMarksStore,
-  joursApproxDansEvenements,
   type LiqEvent,
   type LiqHeatMode,
 } from "./liquidationMarkers";
@@ -44,12 +43,12 @@ import {
 } from "../data/hyperliquidHeat";
 import { basePerp, COTATIONS_USD as COTATIONS_DOLLAR_SYMBOL, splitSymbol } from "../data/symbol";
 import type { Commande } from "../commands/registry";
-import { marketStore } from "../store/market";
+import { grapheSansPerp, marketStore } from "../store/market";
 import { themeStore } from "../store/theme";
 import { themeClair } from "../store/themeCatalog";
 import { orderflowStore } from "../store/orderflow";
 import { volumeProfileStore } from "../store/volumeProfile";
-import { formatDateHeure, formatHeureMinute, formatPrice, formatUsd } from "../lib/format";
+import { formatDateHeure, formatPrice, formatUsd } from "../lib/format";
 import { lireTokenCanvas } from "../lib/canvasTokens";
 
 /** Cellule agrégée : une bougie × un bucket de prix. */
@@ -59,6 +58,10 @@ export interface LiqCell {
   longUsd: number;
   shortUsd: number;
   count: number;
+  /** Au moins un prix issu du repli Coinalyze sur les extrêmes de la bougie. */
+  approx?: boolean;
+  /** La tranche comprend un prix de faillite signalé par Bybit ou OKX. */
+  faillite?: boolean;
   /** Temps du dernier événement agrégé dans la cellule (max des `time`) — pilote le fade-in
    *  des cellules fraîches au RENDER (cf. `alphaFadeIn`) ; absent si la cellule est vide.
    *  Sur la grille HL, porte le `ts` de l'instantané retenu (affiché dans le tooltip). */
@@ -100,7 +103,11 @@ export function construireGrille(
   if (!(taille > 0)) return null;
 
   const cells = new Map<string, LiqCell>();
+  const fin = candles[to]?.time ?? Infinity;
   for (const ev of events) {
+    // Le tampon contient plusieurs jours. Écarter les événements hors cadre
+    // avant la recherche dichotomique, même si le flux n’est pas trié.
+    if (ev.time < premier.time || ev.time >= fin) continue;
     if (!(ev.price > 0) || !Number.isFinite(ev.usd)) continue;
     const c = candleContenant(candles, ev.time);
     if (c === undefined) continue;
@@ -118,6 +125,8 @@ export function construireGrille(
     if (ev.side === "long") cell.longUsd += ev.usd;
     else cell.shortUsd += ev.usd;
     cell.count += 1;
+    if (ev.approx) cell.approx = true;
+    if (ev.venue === "bybit" || ev.venue === "okx") cell.faillite = true;
     // Temps du dernier événement de la cellule (max) : sert au fade-in des cellules fraîches.
     if (cell.dernierTime === undefined || ev.time > cell.dernierTime) cell.dernierTime = ev.time;
   }
@@ -134,13 +143,13 @@ export function construireGrille(
 }
 
 /**
- * Intensité log-normalisée ∈ [0,1] : `log1p(usd) / log1p(maxUsd)`, clampée. La log relève
- * les petits niveaux face aux cascades massives. Renvoie 0 si `maxUsd <= 0`. PURE.
+ * Nuance logarithmique de la part du maximum. Une case à 1 % de la plus
+ * grosse utilise 15 % de la rampe quel que soit le montant en dollars.
+ * Le log appliqué aux dollars bruts atteignait déjà 70 % pour 50 k$ sur 5 M$.
  */
 export function intensiteLog(usd: number, maxUsd: number): number {
-  if (!(maxUsd > 0)) return 0;
-  const t = Math.log1p(Math.max(0, usd)) / Math.log1p(maxUsd);
-  return t < 0 ? 0 : t > 1 ? 1 : t;
+  if (!(maxUsd > 0) || !(usd > 0)) return 0;
+  return Math.log1p(100 * Math.min(1, usd / maxUsd)) / Math.log1p(100);
 }
 
 /**
@@ -155,12 +164,22 @@ export function desequilibre(longUsd: number, shortUsd: number): number {
   return (shortUsd - longUsd) / total;
 }
 
+/** Une variation de cours ne change pas le rattachement temporel. La première
+ * ouverture hors champ délimite aussi la dernière bougie visible. */
+export function memesBougies(
+  dates: readonly (number | undefined)[], candles: readonly Candle[], from: number, to: number,
+): boolean {
+  return dates.length === to - from + 1 && dates.every((t, i) => t === candles[from + i]?.time);
+}
+
+type Montants = Pick<LiqCell, "longUsd" | "shortUsd" | "approx" | "faillite">;
+
 /**
  * Profil latéral par bucket de prix : somme long/short de toutes les bougies pour chaque
  * bucketIdx (alimente les bandes du bord droit). PURE.
  */
-export function profilParPrix(grid: LiqGrid): Map<number, { longUsd: number; shortUsd: number }> {
-  const profil = new Map<number, { longUsd: number; shortUsd: number }>();
+export function profilParPrix(grid: LiqGrid): Map<number, Montants> {
+  const profil = new Map<number, Montants>();
   for (const cell of grid.cells.values()) {
     let agg = profil.get(cell.bucketIdx);
     if (agg === undefined) {
@@ -169,6 +188,8 @@ export function profilParPrix(grid: LiqGrid): Map<number, { longUsd: number; sho
     }
     agg.longUsd += cell.longUsd;
     agg.shortUsd += cell.shortUsd;
+    if (cell.approx) agg.approx = true;
+    if (cell.faillite) agg.faillite = true;
   }
   return profil;
 }
@@ -297,6 +318,55 @@ export interface BulleLiq {
   dernierTime?: number;
 }
 
+interface Pic {
+  x: number;
+  y: number;
+  rayon: number;
+  cellule: LiqCell;
+}
+
+export function trierCellules(grille: LiqGrid): LiqCell[] {
+  return [...grille.cells.values()].filter(c => c.longUsd + c.shortUsd > 0)
+    .sort((a, b) => (b.longUsd + b.shortUsd) - (a.longUsd + a.shortUsd) || b.candleTime - a.candleTime);
+}
+
+/** Les pics affectent uniquement le dessin. Le profil par prix et les sommes
+ * utilisent toujours la grille complète. Le projecteur rejette les centres
+ * hors du cadre pour qu’un montant lointain n’éclipse aucun pic visible. */
+export function selectionPics(
+  triees: readonly LiqCell[], largeur: number, projeter: (cellule: LiqCell) => { x: number; y: number } | null,
+): Pic[] {
+  const pics: Pic[] = [];
+  const bougies = new Set<number>();
+  const limite = Math.max(2, Math.min(32, Math.floor(largeur / 72)));
+  let max = 0;
+  for (const cellule of triees) {
+    const total = cellule.longUsd + cellule.shortUsd;
+    if (total < max * 0.05) break;
+    if (bougies.has(cellule.candleTime)) continue;
+    const p = projeter(cellule);
+    if (!p) continue;
+    // Une seule tranche par bougie. Si la plus grosse chevauche un pic
+    // voisin, ne pas lui substituer une autre tranche plus petite.
+    bougies.add(cellule.candleTime);
+    if (!max) max = total;
+    const rayon = 3 + 11 * Math.sqrt(total / max);
+    if (pics.some(q => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 < (rayon + q.rayon + 8) ** 2)) continue;
+    pics.push({ ...p, rayon, cellule });
+    if (pics.length >= limite) break;
+  }
+  return pics;
+}
+
+export function titrePic({ longUsd, shortUsd, approx }: Montants): string {
+  const total = longUsd + shortUsd;
+  const cote = longUsd > shortUsd ? "longs" : "shorts";
+  const part = Math.round(100 * Math.max(longUsd, shortUsd) / total);
+  const repartition = longUsd === shortUsd ? "50 / 50" : !longUsd || !shortUsd ? cote :
+    (part === 100 ? "> 99" : part === 50 ? "> 50" : part) + " % " + cote;
+  return (approx ? "≈ " : "") + formatUsd(total) + " · " + repartition;
+}
+
 /**
  * Sélectionne les bulles à peindre depuis la grille agrégée : une bulle PAR CELLULE
  * (bougie × bucket), pas par événement — une cascade donne UNE grosse bulle au lieu de
@@ -314,26 +384,18 @@ export function bullesDepuisGrille(
   maxBulles = 300,
   rMin = 2.5,
   rMax = 14,
+  triees = trierCellules(grid),
 ): BulleLiq[] {
-  const cellules = [...grid.cells.values()]
-    .map((cell) => ({ cell, total: cell.longUsd + cell.shortUsd }))
-    .filter((e) => e.total > 0);
-  if (cellules.length === 0) return [];
-
-  const totaux = cellules.map((e) => e.total).sort((a, b) => a - b);
-  const q = quantile < 0 ? 0 : quantile > 1 ? 1 : quantile;
-  // Quantile empirique : index floor(q × n) borné à n−1 — q=0,7 sur 5 cellules vise le
-  // 4e total (seuil haut), q=1 vise le dernier (seule la plus grosse cellule reste).
-  const seuil = totaux[Math.min(totaux.length - 1, Math.floor(q * totaux.length))] ?? 0;
-
-  const retenues = cellules
-    .filter((e) => e.total >= seuil)
-    .sort((a, b) => b.total - a.total)
-    .slice(0, maxBulles);
-  const maxUsd = retenues[0]?.total ?? 0;
-  if (!(maxUsd > 0)) return [];
-
-  return retenues.map(({ cell, total }) => {
+  if (triees.length === 0 || maxBulles < 1) return [];
+  const q = Math.min(1, Math.max(0, quantile));
+  // Quantile empirique dans la liste triée par montant décroissant.
+  const borne = triees[Math.max(0, triees.length - 1 - Math.floor(q * triees.length))]!;
+  const seuil = borne.longUsd + borne.shortUsd;
+  const maxUsd = triees[0]!.longUsd + triees[0]!.shortUsd;
+  const resultat: BulleLiq[] = [];
+  for (const cell of triees) {
+    const total = cell.longUsd + cell.shortUsd;
+    if (total < seuil || resultat.length >= maxBulles) break;
     const bulle: BulleLiq = {
       candleTime: cell.candleTime,
       bucketIdx: cell.bucketIdx,
@@ -342,8 +404,9 @@ export function bullesDepuisGrille(
       rayon: rMin + (rMax - rMin) * Math.sqrt(total / maxUsd),
     };
     if (cell.dernierTime !== undefined) bulle.dernierTime = cell.dernierTime;
-    return bulle;
-  });
+    resultat.push(bulle);
+  }
+  return resultat;
 }
 
 // Couleurs/alpha des heatmaps : extraites dans ./rampesHeat (partagées avec depthHeat.ts,
@@ -1027,16 +1090,21 @@ const NB_LABELS_HL = 3;
  * en haut à droite. Le repère haut HL les MESURE (`obstaclesDom` + `yLibreSousObstacles`).
  */
 const BANDE_DOM_PX = 24;
-/** Message d'état de la heatmap RÉELLE, buffer vide : haut-droite du pane, à top + Y_MSG_ATTENTE_PX. */
-const MSG_ATTENTE_LIQ = "⋯ Heatmap liquidations active — en attente du flux live";
-const POLICE_MSG_ATTENTE = "10px ui-monospace, SFMono-Regular, monospace";
-const Y_MSG_ATTENTE_PX = 22;
-/** Hauteur de ligne (px) du message d'état (police 10 px, textBaseline « top »). */
-const H_MSG_ATTENTE_PX = 12;
-/** Hauteur (px) du fond d'une ligne de la pile de légendes bas-droite (police 11 px, pas de 14 px). */
-const H_LIGNE_LEGENDE = 13;
-/** Opacité du fond `--surface` des lignes de légende : lisible sur les heatmaps, laisse deviner le dessous. */
-const FOND_LEGENDE_ALPHA = 0.82;
+const POLICE = "12px Inter, system-ui, sans-serif";
+const POLICE_TITRE = "600 " + POLICE;
+const H_LIGNE = 17;
+
+function croise(a: RectPx, b: RectPx, marge = 2): boolean {
+  return a.x0 < b.x1 + marge && a.x1 > b.x0 - marge && a.y0 < b.y1 + marge && a.y1 > b.y0 - marge;
+}
+
+/** Les tranches de petites capitalisations peuvent être plus fines que les
+ * six décimales de formatPrice. Garder les deux bornes distinctes. */
+function tranche(idx: number, pas: number): string {
+  const chiffres = Math.max(0, Math.ceil(-Math.log10(pas)));
+  const fmt = (p: number) => p.toLocaleString("en-US", { maximumFractionDigits: Math.min(14, chiffres + 1) });
+  return fmt(idx * pas) + " – " + fmt((idx + 1) * pas);
+}
 
 interface PixelXY {
   x?: number;
@@ -1128,6 +1196,9 @@ export class LiquidationHeatController {
   private readonly container: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  // La carte reste derrière le prix. KLineChart place ses bougies et sa
+  // grille à z=1, elles traverseraient les lettres sur le même canevas.
+  private readonly texte: CanvasRenderingContext2D;
 
   private running = false;
   private raf = 0;
@@ -1150,6 +1221,10 @@ export class LiquidationHeatController {
    */
   private grilleObsolete = true;
   private derniereGrille: LiqGrid | null = null;
+  private cleGrille: { rev: number; taille: number; dates: (number | undefined)[] } | null = null;
+  private profil = new Map<number, Montants>();
+  private triees: LiqCell[] = [];
+  private bullesDetail: BulleLiq[] | null = null;
   /**
    * Grille HL (instantanés historiques du daemon) mémoïsée comme la grille exécutée :
    * mêmes invalidations via `markDirty` (données/viewport/granularité) PLUS chaque
@@ -1186,6 +1261,10 @@ export class LiquidationHeatController {
    */
   private imageDataLissage: ImageData | null = null;
   /** Dernier crosshair reçu (position + bougie survolée) ; null quand le curseur quitte le graphe. */
+  private readonly bougies: RectPx[] = [];
+  private readonly reperes: RectPx[] = [];
+  private readonly bulles: Pic[] = [];
+  private readonly rectanglesProfil: Array<RectPx & Montants & { idx: number }> = [];
   private dernierCrosshair: Crosshair | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private unsubMarket: (() => void) | null = null;
@@ -1266,6 +1345,12 @@ export class LiquidationHeatController {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Contexte 2D du canvas heatmap-liquidations indisponible");
     this.ctx = ctx;
+    const lectures = document.createElement("canvas");
+    lectures.dataset.lectureLiquidations = "";
+    lectures.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3";
+    const texte = lectures.getContext("2d");
+    if (!texte) throw new Error("Contexte 2D des légendes de liquidations indisponible");
+    this.texte = texte;
     // Les deux couches (heatmap RÉELLE + niveaux ESTIMÉS) partagent ce contrôleur canvas mais
     // sont activables SÉPARÉMENT : on suit la bascule LIQEST en plus de setEnabled (LIQMARK).
     this.unsubLiqEst = liqEstStore.subscribe(() => {
@@ -1283,6 +1368,9 @@ export class LiquidationHeatController {
 
   /** setEnabled pilote la couche RÉELLE (LIQMARK, appelé par ChartInstance). */
   setEnabled(enabled: boolean): void {
+    // Si EST ou HL maintient le contrôleur actif, reconcile() ne redémarre
+    // pas le canevas. Effacer ou montrer la couche dès la prochaine image.
+    if (this.marksWanted !== enabled) this.dirty = true;
     this.marksWanted = enabled;
     this.reconcile();
   }
@@ -1308,6 +1396,7 @@ export class LiquidationHeatController {
     // (le seed initial, antérieur, est exclu — cf. alphaFadeIn / onEventsBump).
     this.tsDemarrage = Date.now();
     this.canvas.style.display = "block";
+    this.container.appendChild(this.texte.canvas);
     this.subscribeActions();
     // Nouvelle bougie / backfill : le buffer marché change → recalcul. Le flux de
     // liquidations (buffer d'événements) est publié dans `liqEventsStore` par le singleton
@@ -1329,7 +1418,7 @@ export class LiquidationHeatController {
     //    à reconstruire (`grilleObsolete`) ; les niveaux ESTIMÉS restent valides — leur CALCUL ne
     //    dépend pas de la taille (le regroupement se fait au rendu), d'où pas de `niveauxObsoletes`.
     this.unsubMode = liqMarksStore.subscribe((s, prev) => {
-      if (s.mode !== prev.mode) this.dirty = true;
+      if (s.mode !== prev.mode || s.densite !== prev.densite) this.dirty = true;
       // Bascule des bulles : repaint SEUL — la grille agrégée est inchangée.
       if (s.bulles !== prev.bulles) this.dirty = true;
       if (s.granularite !== prev.granularite) {
@@ -1352,12 +1441,18 @@ export class LiquidationHeatController {
     // scroll/zoom/tick ne le signale autrement, d'où l'observer dédié.
     this.resizeObserver = new ResizeObserver(this.markDirty);
     this.resizeObserver.observe(this.container);
+    // Le bouton mobile et son panneau déplacent l’espace disponible en bas.
+    for (const el of this.container.querySelectorAll("[data-overlay-legend], [data-overlay-legend] + button")) {
+      this.resizeObserver.observe(el);
+    }
     this.loop();
   }
 
   private stop(): void {
     this.running = false;
     this.canvas.style.display = "none";
+    this.texte.canvas.remove();
+    this.texte.canvas.width = this.texte.canvas.height = 0;
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.unsubscribeActions();
@@ -1389,6 +1484,10 @@ export class LiquidationHeatController {
     this.dernierBumpTs = 0;
     this.dernierCrosshair = null;
     this.derniereGrille = null;
+    this.cleGrille = null;
+    this.bullesDetail = null;
+    this.profil.clear();
+    this.triees = [];
     this.grilleObsolete = true;
     this.derniereGrilleHl = null;
     this.grilleHlObsolete = true;
@@ -1442,6 +1541,7 @@ export class LiquidationHeatController {
   private render(): void {
     if (!this.running) return;
     this.dirty = false; // consommé : la prochaine frame ne refera rien tant que rien ne change.
+    this.bougies.length = this.reperes.length = this.bulles.length = this.rectanglesProfil.length = 0;
     this.tooltipDiffere = null; // reposé par les couches de cette frame, peint en fin de render.
     const ctx = this.ctx;
 
@@ -1450,14 +1550,17 @@ export class LiquidationHeatController {
     const cssH = this.container.clientHeight;
     const bw = Math.round(cssW * dpr);
     const bh = Math.round(cssH * dpr);
-    if (this.canvas.width !== bw || this.canvas.height !== bh) {
-      this.canvas.width = bw;
-      this.canvas.height = bh;
-      this.canvas.style.width = `${cssW}px`;
-      this.canvas.style.height = `${cssH}px`;
+    for (const couche of [ctx, this.texte]) {
+      const canvas = couche.canvas;
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw;
+        canvas.height = bh;
+        canvas.style.width = cssW + "px";
+        canvas.style.height = cssH + "px";
+      }
+      couche.setTransform(dpr, 0, 0, dpr, 0, 0);
+      couche.clearRect(0, 0, cssW, cssH);
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssW, cssH);
 
     const main = this.chart.getSize(CANDLE_PANE_ID, DomPosition.Main);
     if (!main) return;
@@ -1507,17 +1610,17 @@ export class LiquidationHeatController {
       this.assurerHeatVue();
       // La heatmap des instantanés est peinte D'ABORD : les cellules exécutées (données
       // live) passent par-dessus — le flux récent prime la mesure historique.
-      this.dessinerHeatmapHl(main, tokens, heatActif);
+      this.dessinerHeatmapHl(main, tokens);
     }
     // Disposition des barres HL AVANT la heatmap exécutée : ses étiquettes de clusters doivent
     // éviter la pilule du repère haut HL, peinte plus tard (cf. disposerHl).
-    const dispoHl = hlDessinable ? this.disposerHl(main, heatActif) : null;
+    const dispoHl = hlDessinable ? this.disposerHl(main) : null;
     const bandesHl: Array<[number, number]> = [];
     if (dispoHl?.repereHaut === true) bandesHl.push(dispoHl.bandeHaut);
     if (dispoHl !== null && this.bandeBasHlPrec !== null) bandesHl.push(this.bandeBasHlPrec);
     if (heatActif) this.dessinerHeatmap(main, tokens, bandesHl);
     if (estActif) this.dessinerNiveauxEstimes(main, tokens);
-    // Bloc de légendes UNIFIÉ en bas-droite (barre d'échelle USD, mini-légende profil, légende
+    // Bloc de légendes en bas du graphe (barre d’échelle USD, mini-légende profil, légende
     // EST) : dessiné une fois par frame APRÈS les couches (la grille est alors en cache), empilé
     // vers le haut au-dessus de l'axe temps — supprime les collisions avec les boutons de layout
     // DOM et la légende du Volume Profile (restée en haut à droite).
@@ -1537,7 +1640,7 @@ export class LiquidationHeatController {
       if (heatActif) this.dirty = true; // étiquettes exécutées posées contre une bande périmée
     }
     // Tooltip de survol en DERNIER, au-dessus de TOUT (légendes et leurs fonds, niveaux estimés,
-    // barres et repères HL) : contenu et position inchangés, seul l'ordre de peinture change.
+    // barres et repères HL).
     this.peindreTooltipDiffere();
   }
 
@@ -1568,8 +1671,7 @@ export class LiquidationHeatController {
    *
    * ZONE DES BARRES = entre les deux repères, pas le pane entier (`bandeRepereHl`) :
    *  - repère HAUT posé par `disposerHl` SOUS les surcouches DOM MESURÉES (bandeau SymbolBanner
-   *    top+8…top+44 voire plus s'il passe sur 2 lignes, lignes de légende overlay, message
-   *    d'attente de la heatmap exécutée). L'ancienne hypothèse « bande DOM de 24 px » était
+   *    top+8…top+44 voire plus s'il passe sur 2 lignes, lignes de légende overlay). L'ancienne hypothèse « bande DOM de 24 px » était
    *    fausse : posé à top+24, le repère disparaissait sous le bandeau (z-10, au-dessus du canvas) ;
    *  - repère BAS posé AU-DESSUS de la pile de légendes bas-droite (`sommetPile`), avec un
    *    plancher juste sous ▲ (`yRepereBasHl`) : dans un pane court, les bornes s'inversent,
@@ -1634,7 +1736,7 @@ export class LiquidationHeatController {
       // PEINTS (filtre AVANT le slice : un gros cluster sous une pilule ne doit pas voler une
       // place), à gauche de leur barre — même pilule et même ordre « prix · USD » que les labels
       // du profil réel. Les visibles sont déjà sous les surcouches DOM (zone des barres).
-      ctx.font = "9px ui-monospace, SFMono-Regular, monospace";
+      this.texte.font = POLICE;
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
       const bandes: Array<[number, number]> = [];
@@ -1644,19 +1746,10 @@ export class LiquidationHeatController {
         .sort((a, b) => b.totalUsd - a.totalUsd)
         .slice(0, NB_LABELS_HL)
         .map((c) => ({ y: c.y, poids: c.totalUsd, px: c.pxMoyenPondere, w: largeur(c) }));
-      for (const item of dechevaucher(candidats, 14)) {
-        const label = `${formatPrice(item.px)} · ${formatUsd(item.poids)}`;
-        const droite = xAncre - item.w - 4;
-        const w = ctx.measureText(label).width;
-        ctx.fillStyle = tokens.surface;
-        ctx.globalAlpha = 0.96;
-        ctx.fillRect(droite - w - 6, item.y - HL_PILULE_H / 2, w + 6, HL_PILULE_H);
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = tokens.border;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(droite - w - 6, item.y - HL_PILULE_H / 2, w + 6, HL_PILULE_H);
-        ctx.fillStyle = tokens.text;
-        ctx.fillText(label, droite - 3, item.y);
+      for (const item of dechevaucher(candidats, 22)) {
+        const label = `HL · ${formatPrice(item.px)} · ${formatUsd(item.poids)}`;
+        const w = this.texte.measureText(label).width + 12;
+        this.etiquette(label, xAncre - item.w - 4 - w, item.y, w, main, tokens);
       }
     }
 
@@ -1673,12 +1766,12 @@ export class LiquidationHeatController {
    * ancre droite des barres, et position du repère HAUT.
    *
    * Repère haut : premier y ≥ top + BANDE_DOM_PX libre de toute surcouche DOM (`obstaclesDom`)
-   * et du message d'attente de la heatmap exécutée sur [left, xAncre] — toute la largeur à
+   * sur [left, xAncre] — toute la largeur à
    * gauche de l'ancre, car la pilule y grandit vers la gauche avec son libellé (dont la longueur
    * dépend de la partition, elle-même fonction de ce y : la largeur maximale casse la boucle).
    * Plafonné au tiers haut du pane (surcouches pathologiques). `null` si rien à peindre.
    */
-  private disposerHl(main: Bounding, heatActif: boolean): DispositionHl | null {
+  private disposerHl(main: Bounding): DispositionHl | null {
     const { niveaux } = hlLiqStore.getState();
     if (niveaux.length === 0) return null;
     const candles = marketStore.getState().candles;
@@ -1695,12 +1788,9 @@ export class LiquidationHeatController {
     }
     const vpActif = volumeProfileStore.getState().enabled;
     const xAncre =
-      left + width - (vpActif ? width * VP_WIDTH_FRAC : 0) - (heatActif ? width * MAX_BAND_FRAC : 0);
+      left + width - (vpActif ? width * VP_WIDTH_FRAC : 0) - (liqMarksStore.getState().actif ? width * MAX_BAND_FRAC : 0);
 
     const obstacles = this.obstaclesDom();
-    if (heatActif && liqEventsStore.getState().enAttente && this.grilleReelle() === null) {
-      obstacles.push(this.rectMessageAttente(main));
-    }
     const yRepereHaut = Math.min(
       yLibreSousObstacles(top + BANDE_DOM_PX, HL_PILULE_H, left, xAncre, obstacles),
       top + height / 3,
@@ -1733,15 +1823,6 @@ export class LiquidationHeatController {
     return obstacles;
   }
 
-  /** Emprise du message d'attente de la heatmap exécutée (mêmes constantes que son tracé). */
-  private rectMessageAttente(main: Bounding): RectPx {
-    this.ctx.font = POLICE_MSG_ATTENTE;
-    const w = this.ctx.measureText(MSG_ATTENTE_LIQ).width;
-    const xRight = main.left + main.width;
-    const y0 = main.top + Y_MSG_ATTENTE_PX;
-    return { x0: xRight - 4 - w, x1: xRight - 4, y0, y1: y0 + H_MSG_ATTENTE_PX };
-  }
-
   /**
    * Repère de BORD des niveaux HL hors écran : pilule « ▲/▼ N niv. hors écran · total · max … @
    * prix » (`libelleBordHl`, pure et testée) ancrée à DROITE sur `xDroite` (l'ancre des barres,
@@ -1757,17 +1838,20 @@ export class LiquidationHeatController {
     yHaut: number,
     tokens: Tokens,
   ): void {
-    const label = libelleBordHl(h, sens);
+    let label = libelleBordHl(h, sens);
     if (label === null) return;
-    const ctx = this.ctx;
-    ctx.font = "9px ui-monospace, SFMono-Regular, monospace";
+    const ctx = this.texte;
+    ctx.font = POLICE;
+    if (ctx.measureText(label).width > xDroite - 10) {
+      label = label[0] + " HL · " + h.nNiveaux + " hors vue · " + formatUsd(h.totalUsd);
+    }
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     const fleche = label.slice(0, 1); // « ▲ » / « ▼ » (un seul code unit BMP)
     const reste = label.slice(1);
     const wFleche = ctx.measureText(fleche).width;
     const w = wFleche + ctx.measureText(reste).width;
-    const x0 = xDroite - 4 - (w + 6);
+    const x0 = Math.max(1, xDroite - 4 - (w + 6));
     const yMilieu = yHaut + HL_PILULE_H / 2;
     ctx.fillStyle = tokens.surface;
     ctx.globalAlpha = 0.96;
@@ -1779,7 +1863,7 @@ export class LiquidationHeatController {
     ctx.fillStyle = h.shortUsd >= h.longUsd ? tokens.up : tokens.down;
     ctx.fillText(fleche, x0 + 3, yMilieu);
     ctx.fillStyle = tokens.text;
-    ctx.fillText(reste, x0 + 3 + wFleche, yMilieu);
+    ctx.fillText(reste, x0 + 3 + wFleche, yMilieu, this.container.clientWidth - x0 - wFleche - 8);
   }
 
   /**
@@ -1817,7 +1901,7 @@ export class LiquidationHeatController {
    * Tooltip : seulement si AUCUNE cellule exécutée n'est sous le curseur (le tooltip
    * réel de `dessinerHeatmap` garde la priorité) ; mémorisé et peint en fin de `render`.
    */
-  private dessinerHeatmapHl(main: Bounding, tokens: Tokens, heatActif: boolean): void {
+  private dessinerHeatmapHl(main: Bounding, tokens: Tokens): void {
     const instantanes = hlHeatStore.getState().instantanes;
     if (instantanes.length === 0) return;
 
@@ -1875,38 +1959,37 @@ export class LiquidationHeatController {
     }
     ctx.restore();
 
-    // Tooltip HL hors clip : seulement si aucune cellule EXÉCUTÉE n'est sous le curseur.
-    // MÉMORISÉ, peint en fin de `render` (cf. `tooltipDiffere`) — sinon la pile de légendes,
-    // peinte après, l'effaçait là où ils se croisent.
-    const survolReel =
-      heatActif && this.derniereGrille !== null
-        ? this.cellSurvolee(this.derniereGrille, candles)
-        : null;
-    if (survolReel === null) {
-      const survolHl = this.cellSurvolee(grid, candles);
-      if (survolHl !== null) this.tooltipDiffere = () => this.dessinerTooltipHl(survolHl, grid, main, tokens);
-    }
+    // La couche des liquidations prend la priorité juste après, seulement si
+    // elle a réellement peint une cellule ou une barre sous le curseur.
+    const survolHl = this.cellSurvolee(grid, candles);
+    if (survolHl !== null) this.tooltipDiffere = () => this.dessinerTooltipHl(survolHl, grid, main, tokens);
   }
 
-  /**
-   * Grille RÉELLE de la plage visible, reconstruite SEULEMENT si obsolète (données/viewport/
-   * resize) : au survol, `onCrosshair` marque `dirty` sans marquer `grilleObsolete`, donc on
-   * réutilise la dernière grille rendue pour le hit-test au lieu de ré-agréger tout le buffer à
-   * chaque mousemove. Appelée aussi par `disposerHl` (le message d'attente, peint quand elle est
-   * nulle, est un obstacle du repère haut HL) — idempotente dans la frame.
-   */
+  /** Le changement de hauteur et les ticks du cours déplacent les cellules
+   * sans changer leur contenu tant que le pas et les dates restent identiques. */
   private grilleReelle(): LiqGrid | null {
-    if (this.grilleObsolete) {
-      const candles = marketStore.getState().candles;
-      const range = this.chart.getVisibleRange();
-      const from = Math.max(0, range.from);
-      const to = Math.min(candles.length, range.to);
-      const facteur = liqMarksStore.getState().granularite;
-      this.derniereGrille =
-        to - from >= 1 ? construireGrille(liqEventsStore.getState().events, candles, from, to, facteur) : null;
-      this.grilleObsolete = false;
+    if (!this.grilleObsolete) return this.derniereGrille;
+    const candles = marketStore.getState().candles;
+    const range = this.chart.getVisibleRange();
+    const from = Math.max(0, range.from);
+    const to = Math.min(candles.length, range.to);
+    const facteur = liqMarksStore.getState().granularite;
+    const { events, rev } = liqEventsStore.getState();
+    const taille = tailleBucket(candles[to - 1]?.close ?? 0) * facteur;
+    const cle = this.cleGrille;
+    this.grilleObsolete = false;
+    if (cle && cle.rev === rev && cle.taille === taille && memesBougies(cle.dates, candles, from, to)) {
+      return this.derniereGrille;
     }
-    return this.derniereGrille;
+    const grid = to > from ? construireGrille(events, candles, from, to, facteur) : null;
+    this.cleGrille = to > from ? {
+      rev, taille, dates: Array.from({ length: to - from + 1 }, (_, i) => candles[from + i]?.time),
+    } : null;
+    this.derniereGrille = grid;
+    this.profil = grid ? profilParPrix(grid) : new Map();
+    this.triees = grid ? trierCellules(grid) : [];
+    this.bullesDetail = null;
+    return grid;
   }
 
   /**
@@ -1920,23 +2003,13 @@ export class LiquidationHeatController {
     const { left, top, width, height } = main;
     const xRight = left + width;
 
-    const { enAttente } = liqEventsStore.getState();
     const candles = marketStore.getState().candles;
     const range = this.chart.getVisibleRange();
     const from = Math.max(0, range.from);
     const to = Math.min(candles.length, range.to);
     const grid = this.grilleReelle();
 
-    // Buffer vide (heatmap actif mais aucune liquidation encore reçue) : indicateur « en
-    // attente » discret, en haut à droite (top+22). Le repère haut HL le traite en obstacle.
     if (grid === null) {
-      if (enAttente) {
-        ctx.fillStyle = tokens.textDim;
-        ctx.font = POLICE_MSG_ATTENTE;
-        ctx.textAlign = "right";
-        ctx.textBaseline = "top";
-        ctx.fillText(MSG_ATTENTE_LIQ, xRight - 4, top + Y_MSG_ATTENTE_PX);
-      }
       // Le flash de bande reste rendu même sans grille (clic feed juste après l'allumage) :
       // il matérialise le niveau de prix de la liquidation cliquée.
       this.dessinerFlash(main);
@@ -1946,63 +2019,81 @@ export class LiquidationHeatController {
     // Bords ENTIERS PARTAGÉS par colonne (x0/x1 arrondis) : deux cellules adjacentes partagent
     // exactement le même bord entier → plus de couture d'anti-aliasing (fine grille sombre).
     // La cellule est CENTRÉE sur x ; la dernière bougie réutilise la largeur de l'avant-dernière.
-    const { largeurs, colonneParTime, largeurRef: prevW } = this.colonnesVisibles(candles, from, to);
+    const { largeurs, colonneParTime, largeurRef: prevW } = this.colonnesVisibles(candles, from, to, true);
 
+    // KLineChart inscrit les extrêmes à côté des deux mèches extrêmes,
+    // côté centre du panneau. Réserver aussi leur place dans le canevas.
+    if (this.bougies.length) {
+      const extreme = (b: RectPx, y: number) => {
+        const x = (b.x0 + b.x1) / 2;
+        const x0 = x > left + width / 2 ? x - 82 : x;
+        this.reperes.push({ x0, x1: x0 + 82, y0: y - 8, y1: y + 8 });
+      };
+      const haut = this.bougies.reduce((a, b) => a.y0 <= b.y0 ? a : b);
+      const bas = this.bougies.reduce((a, b) => a.y1 >= b.y1 ? a : b);
+      extreme(haut, haut.y0 - 7);
+      extreme(bas, bas.y1 + 7);
+    }
+    this.reperes.push(...this.obstaclesDom());
+    for (const bande of bandesHl) this.reperes.push({ x0: left, x1: xRight, y0: bande[0], y1: bande[1] });
     ctx.save();
     ctx.beginPath();
     ctx.rect(left, top, width, height);
     ctx.clip();
 
-    // Deux RENDUS de cellules selon la largeur de bougie (l'espacement klinecharts est uniforme,
-    // `prevW` — dernier espacement mesuré — en est représentatif) :
-    //  • bougies FINES (< SEUIL_LISSAGE_PX, zoom large) : offscreen basse résolution upscalé
-    //    (« CoinGlass ») — rendu continu, 1 drawImage au lieu de centaines de fillRect ;
-    //  • bougies LARGES (zoom serré) : rects précis, lecture cellule à cellule.
-    // Repli sur les rects si le lissé ne peut pas se dessiner (bornes non convertibles…).
-    // Le mode ne change QUE la couleur des cellules (grille mémoïsée intacte).
-    const mode = liqMarksStore.getState().mode;
-    // Horodatage unique de la frame : sert au fade-in des cellules fraîches (même `now` pour
-    // les deux chemins de rendu, cohérence de l'animation).
+    // Le filtrage des pics ne modifie ni les sommes ni le profil. En
+    // Détail, les bougies fines passent par un rendu lissé hors écran.
+    const { mode, densite, bulles } = liqMarksStore.getState();
+    const pics = densite !== "detail";
     const now = Date.now();
-    const lissage = prevW < SEUIL_LISSAGE_PX;
-    // Bornes de l'écran passées au SEUL rendu lissé (allocation du petit canvas limitée à la
-    // bande visible) — normalisation inchangée (`grid.maxUsd`) pour la heatmap exécutée.
-    const optsLissage: OptionsCellules = lissage
-      ? { bornes: avecMargeBucket(this.bucketsVisibles(main, grid.taille)) }
-      : {};
-    if (
-      !lissage ||
-      !this.dessinerCellulesLissees(grid, candles, from, to, largeurs, colonneParTime, mode, tokens, now, optsLissage)
-    ) {
-      this.dessinerCellulesRects(grid, largeurs, mode, tokens, now);
+    let dessinee = grid;
+    if (pics) {
+      const bornes = this.bucketsVisibles(main, grid.taille);
+      const selection = selectionPics(this.triees, width, cellule => {
+        if (bornes && (cellule.bucketIdx < bornes.bucketMin || cellule.bucketIdx > bornes.bucketMax)) return null;
+        const col = largeurs.get(cellule.candleTime);
+        if (!col) return null;
+        const x = (col.x0 + col.x1) / 2;
+        if (x < left || x > xRight) return null;
+        const y = this.toPx({ value: (cellule.bucketIdx + 0.5) * grid.taille }).y;
+        return y !== undefined && y >= top && y <= top + height ? { x, y } : null;
+      });
+      const premier = selection[0]?.cellule;
+      dessinee = {
+        cells: new Map(selection.map(({ cellule: c }) => [`${c.candleTime}:${c.bucketIdx}`, c])),
+        taille: grid.taille,
+        maxUsd: premier ? premier.longUsd + premier.shortUsd : 0,
+      };
+      if (bulles) this.bulles.push(...selection);
     }
-
-    // Bulles de clusters (rendu « CoinGlass ») : une bulle PAR CELLULE significative
-    // (≥ P70 des totaux, cf. bullesDepuisGrille), rayon ∝ √notionnel, teinte du côté
-    // dominant (longs liquidés = ventes forcées → --down ; shorts → --up). Dessinées
-    // APRÈS les cellules (fond de densité) et AVANT les bandes du profil latéral.
-    if (liqMarksStore.getState().bulles) {
-      this.dessinerBulles(grid, largeurs, tokens, now, main);
+    if (pics || prevW >= SEUIL_LISSAGE_PX || !this.dessinerCellulesLissees(
+      grid, candles, from, to, largeurs, colonneParTime, mode, tokens, now,
+      { bornes: avecMargeBucket(this.bucketsVisibles(main, grid.taille)) },
+    )) {
+      this.dessinerCellulesRects(dessinee, largeurs, mode, tokens, now);
     }
+    if (bulles) this.dessinerBulles(grid, largeurs, tokens, now, main, pics);
 
-    // Bandes latérales du profil par prix : largeur ∝ intensité log (max 12 % du pane), SPLIT
-    // proportionnel — shorts (rachats forcés) teinte `--up`, longs (ventes forcées) teinte
+    // Profil par prix. Largeur proportionnelle au total de la tranche, sur 12 % du panneau au plus.
+    // Répartition proportionnelle — shorts (rachats forcés) teinte `--up`, longs (ventes forcées) teinte
     // `--down`. Ancre décalée vers l'intérieur de la largeur VP quand le Volume Profile est
-    // actif (sinon les deux histogrammes se mélangeraient au bord droit). Alpha 0.35 (les
-    // bandes masquaient les dernières bougies et l'étiquette de prix).
-    const profil = profilParPrix(grid);
+    // actif (sinon les deux histogrammes se mélangeraient au bord droit).
+    const profil = this.profil;
     let maxProfil = 0;
-    for (const agg of profil.values()) {
+    let idxMax = 0;
+    for (const [idx, agg] of profil) {
       const total = agg.longUsd + agg.shortUsd;
-      if (total > maxProfil) maxProfil = total;
+      if (total > maxProfil) { maxProfil = total; idxMax = idx; }
     }
     const vpActif = volumeProfileStore.getState().enabled;
     const xAncre = xRight - (vpActif ? width * VP_WIDTH_FRAC : 0);
     if (maxProfil > 0) {
-      const maxBandW = width * MAX_BAND_FRAC;
+      // Réserver le bord libre aux cumuls. En cas de marge étroite, ne
+      // déborder que sous les cours et limiter le profil à 5 % de largeur.
+      const marge = xAncre - (this.bougies.at(-1)?.x1 ?? left) - 6;
+      const maxBandW = Math.min(width * MAX_BAND_FRAC, Math.max(width * 0.05, marge));
       const up = tokens.up;
       const down = tokens.down;
-      ctx.globalAlpha = 0.35;
       for (const [idx, agg] of profil) {
         const total = agg.longUsd + agg.shortUsd;
         if (total <= 0) continue;
@@ -2013,8 +2104,11 @@ export class LiquidationHeatController {
         }
         const y0 = Math.round(Math.min(yTop, yBot));
         const y1 = Math.round(Math.max(yTop, yBot));
-        const h = Math.max(1, y1 - y0);
-        const w = intensiteLog(total, maxProfil) * maxBandW;
+        const h = Math.max(1, y1 - y0 - (y1 - y0 > 4 ? 2 : 0));
+        const w = Math.max(1, Math.round(total / maxProfil * maxBandW));
+        if (y1 < top || y0 > top + height) continue;
+        this.rectanglesProfil.push({ x0: xAncre - w, x1: xAncre, y0, y1, idx, ...agg });
+        ctx.globalAlpha = idx === idxMax ? 0.92 : 0.43;
         const longW = Math.round(w * (agg.longUsd / total));
         const shortW = Math.round(w) - longW;
         // longs (--down) collés à l'ancre, shorts (--up) à leur gauche. globalAlpha plutôt
@@ -2026,16 +2120,22 @@ export class LiquidationHeatController {
       }
       ctx.globalAlpha = 1;
 
-      // Étiquettes des top clusters : pilule « prix · USD » à gauche de la barre, pour les
-      // NB_LABELS_CLUSTER plus gros buckets (dé-chevauchement 14 px, le plus gros gagne, exclus
-      // sous la toolbar et sous les pilules de repère HL). Annonce du même coup la valeur USD du
-      // bucket max (le n°1).
-      this.dessinerLabelsClusters(profil, grid, maxProfil, xAncre, maxBandW, main, tokens, bandesHl);
+      this.dessinerLabelsClusters(grid, main, tokens, idxMax, pics);
     }
 
+    // Le profil de droite donne le cumul de toutes les bougies à ce prix.
+    // Le cercle vise une seule case. Garder sa lecture sur toute sa surface.
+    const cross = this.dernierCrosshair;
+    const x = cross?.x, y = cross?.y;
+    const dansPrix = cross?.paneId === CANDLE_PANE_ID && x !== undefined && y !== undefined;
+    const barre = dansPrix ? this.rectanglesProfil.find(r => x >= r.x0 && x <= r.x1 && y >= r.y0 && y < r.y1) : undefined;
     // Surbrillance de la cellule survolée (contour 1.5 px tokens.text) — tracée seulement quand
     // une cellule est sous le curseur (le tooltip est alors affiché).
-    const hover = this.cellSurvolee(grid, candles);
+    const bulle = dansPrix ? this.bulles.find(b => (x - b.x) ** 2 + (y - b.y) ** 2 <= b.rayon ** 2) : undefined;
+    const cellule = this.cellSurvolee(dessinee, candles);
+    // En Détail, la vraie case sous la souris reste prioritaire face aux
+    // nombreux cercles superposés. En Pics, tout le disque cible son pic.
+    const hover = pics ? bulle?.cellule ?? cellule : cellule ?? bulle?.cellule ?? null;
     if (hover !== null) {
       const col = largeurs.get(hover.candleTime);
       const yTop = this.toPx({ value: (hover.bucketIdx + 1) * grid.taille }).y;
@@ -2058,7 +2158,14 @@ export class LiquidationHeatController {
 
     // Tooltip de survol : MÉMORISÉ et peint HORS clip en fin de `render` (cf. `tooltipDiffere`),
     // au-dessus des légendes. Écrase un tooltip HL mémorisé : le tooltip réel reste prioritaire.
-    if (hover !== null) this.tooltipDiffere = () => this.dessinerTooltip(hover, grid, main, tokens);
+    if (hover !== null) {
+      this.tooltipDiffere = () => this.dessinerTooltip(hover, grid, main, tokens);
+    } else if (barre) {
+      this.tooltipDiffere = () => this.dessinerBoiteTooltip(
+        "Cumul par prix", tranche(barre.idx, grid.taille) + (barre.faillite ? " · Prix de faillite inclus" : ""),
+        barre, main, tokens, barre.approx ? "Prix estimés inclus · Coinalyze" : "Période affichée",
+      );
+    }
   }
 
   /**
@@ -2096,6 +2203,7 @@ export class LiquidationHeatController {
     candles: Candle[],
     from: number,
     to: number,
+    memoriserBougies = false,
   ): {
     largeurs: Map<number, { x0: number; x1: number }>;
     colonneParTime: Map<number, number>;
@@ -2104,27 +2212,31 @@ export class LiquidationHeatController {
     const largeurs = new Map<number, { x0: number; x1: number }>();
     const colonneParTime = new Map<number, number>();
     let prevW = FALLBACK_CELL_W;
+    let precedent: { time: number; x: number } | undefined;
     for (let i = from; i < to; i++) {
       const c = candles[i];
       if (c === undefined) continue;
       colonneParTime.set(c.time, i - from);
-      const x = this.toPx({ timestamp: c.time }).x;
+      const { x, y } = this.toPx(memoriserBougies ? { timestamp: c.time, value: c.high } : { timestamp: c.time });
       if (x === undefined || !Number.isFinite(x)) continue;
-      const suivant = i + 1 < to ? candles[i + 1] : undefined;
-      let w = prevW;
-      if (suivant !== undefined) {
-        const xn = this.toPx({ timestamp: suivant.time }).x;
-        if (xn !== undefined && Number.isFinite(xn)) w = Math.max(1, xn - x);
+      if (precedent) {
+        prevW = Math.max(1, x - precedent.x);
+        largeurs.set(precedent.time, { x0: Math.round(precedent.x - prevW / 2), x1: Math.round(precedent.x + prevW / 2) });
       }
-      prevW = w;
-      largeurs.set(c.time, { x0: Math.round(x - w / 2), x1: Math.round(x + w / 2) });
+      precedent = { time: c.time, x };
+      // Deux conversions au total par bougie, comme pour les seules colonnes auparavant.
+      if (memoriserBougies && y !== undefined) {
+        const bas = this.toPx({ value: c.low }).y;
+        if (bas !== undefined) this.bougies.push({ x0: x - prevW / 2, x1: x + prevW / 2, y0: Math.min(y, bas), y1: Math.max(y, bas) });
+      }
     }
+    if (precedent) largeurs.set(precedent.time, { x0: Math.round(precedent.x - prevW / 2), x1: Math.round(precedent.x + prevW / 2) });
     return { largeurs, colonneParTime, largeurRef: prevW };
   }
 
   /**
    * Rendu CELLULE À CELLULE (bougies larges ≥ SEUIL_LISSAGE_PX) : un fillRect par cellule,
-   * rampe theme-aware d'intensité log. Alpha borné [0.15, 0.55] pour ne pas masquer le prix
+   * rampe theme-aware d'intensité log. Alpha borné [0.11, 0.39] pour ne pas masquer le prix
    * sous les cascades (bornes réglables via `opts` — la heatmap HL monte à 0.85). Bords
    * entiers (x0/x1 partagés par colonne ; yTop/yBot arrondis par bucket → mêmes bords que
    * le bucket voisin).
@@ -2146,8 +2258,8 @@ export class LiquidationHeatController {
     // Atténuation ×0.5 si le footprint est actif : lue 1×/frame (les deux couches se
     // superposent sur les mêmes bougies — cf. attenuationFootprint).
     const footprintActif = orderflowStore.getState().enabled;
-    const aMin = opts?.alphaMin ?? 0.15;
-    const aMax = opts?.alphaMax ?? 0.55;
+    const aMin = opts?.alphaMin ?? 0.11;
+    const aMax = opts?.alphaMax ?? 0.39;
     const maxUsd = opts?.maxUsd ?? grid.maxUsd;
     for (const cell of grid.cells.values()) {
       const col = largeurs.get(cell.candleTime);
@@ -2179,82 +2291,139 @@ export class LiquidationHeatController {
     }
   }
 
-  /**
-   * Bulles de clusters (« CoinGlass ») : cercles posés au milieu de la colonne de bougie et
-   * au CENTRE du bucket de prix, rayon ∝ √notionnel (`bullesDepuisGrille`, pure et testée).
-   * Remplissage rgba de la teinte du côté dominant (alpha 0.35 modulé par l'atténuation
-   * footprint et le fade-in des cellules fraîches — les nouvelles liquidations « apparaissent »),
-   * contour 1 px opaque de la même teinte. Appelé SOUS le clip du pane ; une bulle entièrement
-   * hors du rectangle du pane n'est pas tracée. Les 4 plus grosses portent une pilule
-   * « formatUsd » à droite (repliée à gauche si elle déborde du bord droit).
-   */
+  /** En mode Pics les arcs de l’anneau reproduisent le partage du montant.
+   * En Détail, le contour plus fin reste sous les bougies. */
   private dessinerBulles(
     grid: LiqGrid,
     largeurs: Map<number, { x0: number; x1: number }>,
     tokens: Tokens,
     now: number,
     main: Bounding,
+    pics: boolean,
   ): void {
     const ctx = this.ctx;
     const { left, top, width, height } = main;
-    const xRight = left + width;
-    const yBas = top + height;
-    // Même atténuation ×0.5 que les cellules quand le footprint est actif (couches superposées).
     const footprintActif = orderflowStore.getState().enabled;
-    const dessinees: Array<{ x: number; y: number; rayon: number; usd: number }> = [];
-    for (const b of bullesDepuisGrille(grid)) {
-      const col = largeurs.get(b.candleTime);
-      if (col === undefined) continue;
-      const x = (col.x0 + col.x1) / 2;
-      const y = this.toPx({ value: (b.bucketIdx + 0.5) * grid.taille }).y;
-      if (y === undefined || !Number.isFinite(y)) continue;
-      if (x + b.rayon < left || x - b.rayon > xRight || y + b.rayon < top || y - b.rayon > yBas) continue;
-      const rgb = b.side === "long" ? tokens.downRgb : tokens.upRgb;
-      let alpha = attenuationFootprint(0.35, footprintActif);
-      alpha = alphaFadeIn(alpha, b.dernierTime, this.tsDemarrage, this.dernierBumpTs, now);
-      ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(x, y, b.rayon, 0, Math.PI * 2);
-      ctx.fill();
-      // Contour 1 px opaque de la même teinte : la bulle reste lisible sur la heatmap.
-      ctx.strokeStyle = b.side === "long" ? tokens.down : tokens.up;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      dessinees.push({ x, y, rayon: b.rayon, usd: b.usd });
+    if (!pics) {
+      this.bullesDetail ??= bullesDepuisGrille(grid, 0.7, 300, 2.5, 14, this.triees);
+      for (const b of this.bullesDetail) {
+        const col = largeurs.get(b.candleTime);
+        if (!col) continue;
+        const x = (col.x0 + col.x1) / 2;
+        const y = this.toPx({ value: (b.bucketIdx + 0.5) * grid.taille }).y;
+        if (y === undefined || !Number.isFinite(y)) continue;
+        if (x + b.rayon < left || x - b.rayon > left + width || y + b.rayon < top || y - b.rayon > top + height) continue;
+        const cellule = grid.cells.get(`${b.candleTime}:${b.bucketIdx}`);
+        if (cellule) this.bulles.push({ x, y, rayon: b.rayon, cellule });
+      }
     }
 
-    // Étiquettes des 4 plus grosses bulles : pilule « USD » à droite de la bulle
-    // (x + rayon + 4), repliée à gauche si elle déborde du bord droit du pane —
-    // même style que les labels de clusters du profil (surface 0.96 / border / text 9 px).
-    ctx.font = "9px ui-monospace, SFMono-Regular, monospace";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    const candidats = dessinees
-      .sort((a, b) => b.usd - a.usd)
-      .slice(0, 4)
-      .map((d) => ({ ...d, poids: d.usd }));
-    for (const item of dechevaucher(candidats, 14)) {
-      const label = formatUsd(item.usd);
-      const w = ctx.measureText(label).width;
-      let xPilule = item.x + item.rayon + 4;
-      if (xPilule + w + 6 > xRight) xPilule = item.x - item.rayon - 4 - (w + 6);
-      ctx.fillStyle = tokens.surface;
-      ctx.globalAlpha = 0.96;
-      ctx.fillRect(xPilule, item.y - 7, w + 6, 14);
+    const trait = pics ? this.texte : ctx;
+    trait.save();
+    trait.beginPath();
+    trait.rect(left, top, width, height);
+    trait.clip();
+    for (const { x, y, rayon, cellule } of this.bulles) {
+      const { longUsd, shortUsd } = cellule;
+      const couleur = longUsd >= shortUsd ? tokens.down : tokens.up;
+      const opacite = attenuationFootprint(0.16, footprintActif);
+      ctx.globalAlpha = alphaFadeIn(opacite, cellule.dernierTime, this.tsDemarrage, this.dernierBumpTs, now);
+      ctx.fillStyle = couleur;
+      ctx.beginPath();
+      ctx.arc(x, y, rayon, 0, Math.PI * 2);
+      ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = tokens.border;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(xPilule, item.y - 7, w + 6, 14);
-      ctx.fillStyle = tokens.text;
-      ctx.fillText(label, xPilule + 3, item.y);
+      if (pics) {
+        const arc = (debut: number, fin: number, couleur: string, epaisseur: number) => {
+          if (fin <= debut) return;
+          trait.beginPath();
+          trait.arc(x, y, rayon, debut, fin);
+          trait.lineWidth = epaisseur;
+          trait.strokeStyle = couleur;
+          trait.stroke();
+        };
+        const origine = -Math.PI / 2, fin = origine + 2 * Math.PI;
+        const partage = origine + 2 * Math.PI * longUsd / (longUsd + shortUsd);
+        // Filet du fond : les contours restent visibles sur une bougie de même couleur.
+        arc(origine, fin, tokens.surface, 3.5);
+        arc(origine, partage, tokens.down, 2);
+        arc(partage, fin, tokens.up, 2);
+        this.reperes.push({ x0: x - rayon, x1: x + rayon, y0: y - rayon, y1: y + rayon });
+      } else {
+        trait.strokeStyle = couleur;
+        trait.lineWidth = 1;
+        trait.stroke();
+      }
     }
+    trait.restore();
+
+    this.texte.font = POLICE_TITRE;
+    const limite = width < 500 ? 1 : width < 850 ? 2 : 3;
+    let poses = 0;
+    for (const { x, y, rayon, cellule } of this.bulles.slice(0, limite * 2)) {
+      if (poses >= limite) break;
+      const { longUsd, shortUsd } = cellule;
+      const label = titrePic(cellule);
+      const w = this.texte.measureText(label).width + 16;
+      const couleur = longUsd === shortUsd ? tokens.text : longUsd > shortUsd ? tokens.down : tokens.up;
+      const dx = rayon + 10;
+      const liaison = (x1: number, y1: number, x2: number, y2: number) => {
+        const trait = this.texte;
+        trait.strokeStyle = couleur;
+        trait.beginPath();
+        trait.moveTo(x1, y1);
+        trait.lineTo(x2, y2);
+        trait.stroke();
+      };
+      const droite = this.etiquette(label, x + dx, y, w, main, tokens, couleur);
+      if (droite || this.etiquette(label, x - dx - w, y, w, main, tokens, couleur)) {
+        const sens = droite ? 1 : -1;
+        liaison(x + sens * (rayon + 1), y, x + sens * dx, y);
+        poses++;
+        continue;
+      }
+      // Sur une bougie entourée de cours, libérer le texte au-dessus ou
+      // en dessous. Un trait court garde l’association à la bonne case.
+      if (!pics) continue;
+      const debut = Math.max(left + 4, Math.min(left + width - w - 4, x - w / 2));
+      for (const d of [-22, 22, -43, 43, -64, 64]) {
+        const sens = Math.sign(d);
+        const cy = y + d + sens * rayon;
+        if (!this.etiquette(label, debut, cy, w, main, tokens, couleur)) continue;
+        liaison(x, y + sens * (rayon + 1), Math.max(debut + 6, Math.min(debut + w - 6, x)), cy - sens * 10);
+        poses++;
+        break;
+      }
+    }
+  }
+
+  /** Les cercles et le profil partagent la place disponible, jamais le texte. */
+  private etiquette(label: string, x0: number, y: number, w: number, main: Bounding, tokens: Tokens, couleur?: string): boolean {
+    const boite = { x0, x1: x0 + w, y0: y - 10, y1: y + 10 };
+    if (x0 < main.left + 3 || boite.x1 > main.left + main.width - 3 ||
+        boite.y0 < main.top + 44 || boite.y1 > main.top + main.height - 6 ||
+        this.reperes.some(r => croise(boite, r)) || this.bougies.some(r => croise(boite, r))) return false;
+    this.reperes.push(boite);
+    const ctx = this.texte;
+    ctx.beginPath();
+    ctx.roundRect(x0, y - 10, w, 20, 5);
+    ctx.fillStyle = tokens.surface;
+    ctx.fill();
+    ctx.strokeStyle = couleur ?? tokens.border;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = tokens.text;
+    ctx.fillText(label, x0 + w / 2, y);
+    return true;
   }
 
   /**
    * Rendu LISSÉ « CoinGlass » (bougies fines < SEUIL_LISSAGE_PX) : le petit canvas détaché
    * (`offscreen`, 1 cellule = 1 pixel, dimensions colonnes × buckets couverts) est peint via
    * ImageData — couleur PLEINE du mode courant, intensité encodée dans le canal ALPHA du pixel
-   * (mêmes formules que les rects : 0.15 + 0.40t, × (0.35 + 0.65|deseq|) en dominance) — puis
+   * (mêmes formules que les rects : 0.11 + 0.28t, × (0.35 + 0.65|deseq|) en dominance) — puis
    * upscalé en UN drawImage interpolé vers le rect englobant de la grille visible (bornes
    * converties par convertToPixel, comme les cellules rects). PAS de globalAlpha au drawImage :
    * l'atténuation est déjà dans les pixels (sinon double atténuation).
@@ -2318,8 +2487,8 @@ export class LiquidationHeatController {
     // Atténuation ×0.5 si le footprint est actif : lue 1×/frame (l'atténuation est encodée
     // dans le canal alpha du pixel, pas au globalAlpha du blit — cf. attenuationFootprint).
     const footprintActif = orderflowStore.getState().enabled;
-    const aMin = opts?.alphaMin ?? 0.15;
-    const aMax = opts?.alphaMax ?? 0.55;
+    const aMin = opts?.alphaMin ?? 0.11;
+    const aMax = opts?.alphaMax ?? 0.39;
     const maxUsd = opts?.maxUsd ?? grid.maxUsd;
     try {
       if (off.width !== colonnes || off.height !== nbBuckets) {
@@ -2383,57 +2552,23 @@ export class LiquidationHeatController {
     return true;
   }
 
-  /**
-   * Étiquettes des clusters les plus lourds du profil latéral : pilule « <prix arrondi au
-   * bucket> · <total USD> » à gauche de la barre de chaque bucket (fond `--surface`, bord
-   * `--border`, texte `--text` 9 px). On ne garde que les `NB_LABELS_CLUSTER` plus gros, on
-   * les dé-chevauche verticalement (14 px, le plus gros gagne) et on exclut ceux qui passeraient
-   * sous la toolbar DOM (`y < top + 24`) ou sous une pilule de repère HL peinte ensuite par-dessus
-   * (`bandesHl`, filtre AVANT le slice : un cluster masqué ne vole pas une place d'étiquette).
-   */
-  private dessinerLabelsClusters(
-    profil: Map<number, { longUsd: number; shortUsd: number }>,
-    grid: LiqGrid,
-    maxProfil: number,
-    xAncre: number,
-    maxBandW: number,
-    main: Bounding,
-    tokens: Tokens,
-    bandesHl: ReadonlyArray<readonly [number, number]>,
-  ): void {
-    const ctx = this.ctx;
-    const { top } = main;
-    // Candidats : centre pixel du bucket + total ; on ne trace que les plus lourds, dé-chevauchés.
-    const candidats: Array<{ y: number; poids: number; idx: number; total: number }> = [];
-    for (const [idx, agg] of profil) {
-      const total = agg.longUsd + agg.shortUsd;
-      if (total <= 0) continue;
-      const yTop = this.toPx({ value: (idx + 1) * grid.taille }).y;
-      const yBot = this.toPx({ value: idx * grid.taille }).y;
-      if (yTop === undefined || yBot === undefined || !Number.isFinite(yTop) || !Number.isFinite(yBot)) continue;
-      candidats.push({ y: (yTop + yBot) / 2, poids: total, idx, total });
-    }
-    const tops = filtrerHorsBandes(candidats, bandesHl, 7)
-      .sort((a, b) => b.poids - a.poids)
-      .slice(0, NB_LABELS_CLUSTER);
-    ctx.font = "9px ui-monospace, SFMono-Regular, monospace";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    for (const item of dechevaucher(tops, 14)) {
-      if (item.y < top + 24) continue;
-      const label = `${formatPrice(item.idx * grid.taille)} · ${formatUsd(item.total)}`;
-      const bandW = intensiteLog(item.total, maxProfil) * maxBandW;
-      const droite = xAncre - bandW - 4; // juste à gauche de la barre du bucket
-      const w = ctx.measureText(label).width;
-      ctx.fillStyle = tokens.surface;
-      ctx.globalAlpha = 0.96;
-      ctx.fillRect(droite - w - 6, item.y - 7, w + 6, 14);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = tokens.border;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(droite - w - 6, item.y - 7, w + 6, 14);
-      ctx.fillStyle = tokens.text;
-      ctx.fillText(label, droite - 3, item.y);
+  /** Cumuls explicitement distincts du montant d'une case. */
+  private dessinerLabelsClusters(grid: LiqGrid, main: Bounding, tokens: Tokens, idxMax: number, pics: boolean): void {
+    const ctx = this.texte;
+    const principal = this.rectanglesProfil.find(r => r.idx === idxMax);
+    if (!principal) return;
+    const tops = pics || main.width < 520 ? [principal] :
+      [...this.rectanglesProfil].sort((a, b) => (b.longUsd + b.shortUsd) - (a.longUsd + a.shortUsd)).slice(0, NB_LABELS_CLUSTER);
+    ctx.font = POLICE_TITRE;
+    for (const ligne of tops) {
+      const montant = formatUsd(ligne.longUsd + ligne.shortUsd);
+      const prix = tranche(ligne.idx, grid.taille);
+      const cumul = ligne.idx === idxMax ? "Cumul max" : "Cumul";
+      const y = (ligne.y0 + ligne.y1) / 2;
+      for (const label of [`${cumul} · ${prix} · ${montant}`, `${cumul} ${montant}`]) {
+        const w = ctx.measureText(label).width + 14;
+        if (this.etiquette(label, ligne.x0 - w - 5, y, w, main, tokens)) break;
+      }
     }
   }
 
@@ -2498,117 +2633,106 @@ export class LiquidationHeatController {
     ctx.restore();
   }
 
-  /**
-   * Tooltip de survol : détail de la cellule sous le curseur — heure de la bougie, plage de
-   * prix du bucket, total USD + nombre d'événements, split longs/shorts avec mini-barres
-   * proportionnelles. Hit-test O(1) via `cellSousCurseur` sur la dernière grille (aucun
-   * recalcul au mousemove). Décalé pour rester dans le pane (repli à gauche près du bord
-   * droit, au-dessus près du bas). Ne dessine rien hors du pane prix ou sans cellule survolée.
-   */
   private dessinerTooltip(cell: LiqCell, grid: LiqGrid, main: Bounding, tokens: Tokens): void {
-    const total = cell.longUsd + cell.shortUsd;
-    const prixBas = cell.bucketIdx * grid.taille;
-    const prixHaut = (cell.bucketIdx + 1) * grid.taille;
-    // Mini-barre 10 crans, remplissage ∝ part du total.
-    const barre = (part: number): string => {
-      const n = total > 0 ? Math.round((part / total) * 10) : 0;
-      const plein = n < 0 ? 0 : n > 10 ? 10 : n;
-      return "▮".repeat(plein) + "▯".repeat(10 - plein);
-    };
-    const nb = `${cell.count} événement${cell.count > 1 ? "s" : ""}`;
-    const txt = tokens.text;
+    const type = cell.approx ? "Prix estimé · Coinalyze" : "Liquidations observées";
+    const nb = cell.approx ? "" : ` · ${cell.count} relevé${cell.count > 1 ? "s" : ""}`;
     this.dessinerBoiteTooltip(
-      [
-        {
-          texte: `Liquidations ${formatHeureMinute(cell.candleTime)} · ${formatPrice(prixBas)}–${formatPrice(prixHaut)}`,
-          couleur: txt,
-        },
-        { texte: `Total   ${formatUsd(total)}  (${nb})`, couleur: txt },
-        // Longs liquidés = ventes forcées → teinte `--down` ; shorts → `--up` (cf. profil latéral).
-        { texte: `Longs   ${formatUsd(cell.longUsd)}  ${barre(cell.longUsd)}`, couleur: tokens.down },
-        { texte: `Shorts  ${formatUsd(cell.shortUsd)}  ${barre(cell.shortUsd)}`, couleur: tokens.up },
-      ],
-      main,
-      tokens,
+      type, tranche(cell.bucketIdx, grid.taille) + (cell.faillite ? " · Prix de faillite inclus" : ""),
+      cell, main, tokens, formatDateHeure(cell.candleTime) + nb,
     );
   }
 
-  /**
-   * Tooltip de la heatmap HL (instantanés) : une pilule d'UNE ligne — « HL niveaux
-   * réels · <prix du bucket> · longs $X (n) · shorts $Y (n) · instantané HH:MM » —
-   * distincte du tooltip des liquidations exécutées (cellule = niveaux mesurés, pas un
-   * flux). `cell.dernierTime` porte le ts de l'instantané retenu (cf. construireGrilleHl).
-   */
   private dessinerTooltipHl(cell: LiqCell, grid: LiqGrid, main: Bounding, tokens: Tokens): void {
-    const prix = (cell.bucketIdx + 0.5) * grid.taille;
-    const tsTxt = cell.dernierTime === undefined ? "—" : formatHeureMinute(cell.dernierTime);
+    const ts = cell.dernierTime === undefined ? "—" : formatDateHeure(cell.dernierTime);
     this.dessinerBoiteTooltip(
-      [
-        {
-          texte: `HL niveaux réels · ${formatPrice(prix)} · longs ${formatUsd(cell.longUsd)} (${cell.nLong ?? 0}) · shorts ${formatUsd(cell.shortUsd)} (${cell.nShort ?? 0}) · instantané ${tsTxt}`,
-          couleur: tokens.text,
-        },
-      ],
-      main,
-      tokens,
+      "HL · Positions ouvertes", tranche(cell.bucketIdx, grid.taille),
+      cell, main, tokens, `Relevé du ${ts} · échantillon`, cell,
     );
   }
 
-  /**
-   * Boîte de tooltip commune (fond `--surface`, bord `--border`, texte 11 px mono) :
-   * affiche les `lignes` près du crosshair, repliée pour rester dans le pane prix.
-   * Factorise le dessin entre le tooltip des liquidations exécutées et celui de la
-   * heatmap HL. Ne dessine rien sans crosshair dans le pane.
-   */
+  /** Le montant d'une case, le cumul par prix et les niveaux HL ont des
+   * portées différentes. Seules les liquidations observées sont des flux. */
   private dessinerBoiteTooltip(
-    lignes: Array<{ texte: string; couleur: string }>,
-    main: Bounding,
-    tokens: Tokens,
+    titre: string, plage: string, donnees: { longUsd: number; shortUsd: number },
+    main: Bounding, tokens: Tokens, detail = "Période affichée", hl?: LiqCell,
   ): void {
     const cross = this.dernierCrosshair;
-    if (cross === null) return;
-    const cx = cross.x;
-    const cy = cross.y;
-    if (cx === undefined || cy === undefined) return;
-
-    const ctx = this.ctx;
-    ctx.font = "11px ui-monospace, SFMono-Regular, monospace";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    const pad = 8;
-    const lh = 15;
-    let maxW = 0;
-    for (const l of lignes) maxW = Math.max(maxW, ctx.measureText(l.texte).width);
-    const boxW = maxW + pad * 2;
-    const boxH = lignes.length * lh + pad * 2;
-
-    // Position : à droite/en dessous du curseur, repliée pour ne pas déborder du pane.
+    if (cross?.x === undefined || cross.y === undefined) return;
+    const { longUsd, shortUsd } = donnees;
+    const total = longUsd + shortUsd;
     const { left, top, width, height } = main;
-    const gap = 14;
-    let bx = cx + gap;
-    let by = cy + gap;
-    if (bx + boxW > left + width) bx = cx - gap - boxW;
-    if (by + boxH > top + height) by = cy - gap - boxH;
-    bx = Math.max(left + 2, Math.min(bx, left + width - boxW - 2));
-    by = Math.max(top + 2, Math.min(by, top + height - boxH - 2));
+    const w = Math.min(276, width - 8);
+    const h = Math.min(118, height - 8);
+    if (w < 165 || h < 70) return;
+    // L'encart O/H/L/C suit le curseur. Tester les quatre quadrants, puis les
+    // bords du panneau sur téléphone. Ne pas laisser le DOM cacher les montants.
+    const xMin = left + 4, xMax = left + width - w - 4;
+    const yMin = top + 4, yMax = top + height - h - 4;
+    const dom = this.obstaclesDom();
+    let x = xMin, y = yMin, meilleur = Infinity;
+    for (const px of [cross.x - 16 - w, cross.x + 16, xMin, xMax]) {
+      for (const py of [cross.y - 16 - h, cross.y + 16, yMax, yMin + 44]) {
+        const x0 = Math.min(xMax, Math.max(xMin, px)), y0 = Math.min(yMax, Math.max(yMin, py));
+        const r = { x0, x1: x0 + w, y0, y1: y0 + h };
+        let score = dom.some(obstacle => croise(r, obstacle)) ? 100 : 0;
+        if (cross.x > x0 - 4 && cross.x < r.x1 + 4 && cross.y > y0 - 4 && cross.y < r.y1 + 4) score += 50;
+        if (this.reperes.some(obstacle => croise(r, obstacle))) score += 10;
+        if (this.bougies.some(obstacle => croise(r, obstacle))) score += 1;
+        if (score < meilleur) { x = x0; y = y0; meilleur = score; }
+      }
+    }
+    const ctx = this.texte;
+    const compact = w < 260;
+    this.cadre(x, y, w, h, tokens);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = POLICE_TITRE;
+    ctx.fillStyle = tokens.text;
+    ctx.fillText(titre, x + 10, y + 0.135 * h, w - 94);
+    ctx.textAlign = "right";
+    ctx.fillText(formatUsd(total), x + w - 10, y + 0.135 * h, 76);
+    ctx.textAlign = "left";
+    ctx.font = POLICE;
+    ctx.fillStyle = tokens.textDim;
+    ctx.fillText(plage, x + 10, y + 0.31 * h, w - 20);
+    if (h >= 90) ctx.fillText(detail, x + 10, y + 0.455 * h, w - 20);
+    const part = total > 0 ? longUsd / total : 0;
+    this.barrePartage(x + 10, y + h * 0.56, w - 20, part, tokens);
+    const ligne = (nom: string, montant: number, pct: number, couleur: string, yy: number): void => {
+      ctx.fillStyle = couleur;
+      ctx.fillRect(x + 10, yy - 3.5, 7, 7);
+      ctx.fillStyle = tokens.text;
+      ctx.textAlign = "left";
+      ctx.fillText(nom, x + 22, yy, w - 142);
+      ctx.textAlign = "right";
+      ctx.fillText(formatUsd(montant), x + w - 62, yy, 70);
+      ctx.fillStyle = tokens.textDim;
+      ctx.fillText(pct + " %", x + w - 10, yy);
+    };
+    const pct = Math.round(1000 * part) / 10;
+    ligne(hl ? `Longs (${hl.nLong ?? 0})` : compact ? "Longs" : "Longs · ventes", longUsd, pct, tokens.down, y + h * 0.73);
+    ligne(hl ? `Shorts (${hl.nShort ?? 0})` : compact ? "Shorts" : "Shorts · rachats", shortUsd, Math.round((100 - pct) * 10) / 10, tokens.up, y + h * 0.89);
+  }
 
-    // Boîte aux tokens du thème (comme le reste de l'UI) : fond `--surface`, bord `--border`.
-    ctx.globalAlpha = 0.96;
-    ctx.fillStyle = tokens.surface;
+  private cadre(x: number, y: number, w: number, h: number, tokens: Tokens): void {
+    const ctx = this.texte;
     ctx.beginPath();
-    ctx.roundRect(bx, by, boxW, boxH, 5);
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fillStyle = tokens.surface;
+    ctx.globalAlpha = 0.97;
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = tokens.border;
     ctx.lineWidth = 1;
     ctx.stroke();
+  }
 
-    for (let i = 0; i < lignes.length; i++) {
-      const l = lignes[i];
-      if (l === undefined) continue;
-      ctx.fillStyle = l.couleur;
-      ctx.fillText(l.texte, bx + pad, by + pad + i * lh);
-    }
+  private barrePartage(x: number, y: number, w: number, part: number, tokens: Tokens): void {
+    const ctx = this.texte;
+    ctx.fillStyle = tokens.down;
+    ctx.fillRect(x, y, w * part, 4);
+    ctx.fillStyle = tokens.up;
+    ctx.fillRect(x + w * part, y, w * (1 - part), 4);
   }
 
   /**
@@ -2656,8 +2780,8 @@ export class LiquidationHeatController {
     // Trace grisée ÉPHÉMÈRE des consommés récents, dessinée SOUS les niveaux actifs (fond discret).
     if (taille > 0) this.dessinerTraceConsommes(this.derniersConsommes ?? [], candles, taille, main, tokens);
 
-    // Couche active mais aucun niveau : la RAISON (OI indisponible vs tous consommés) est
-    // désormais portée par la légende bas-droite (`libelleLegendeEst`, cf. dessinerLegendes) —
+    // Couche active mais aucun niveau : la raison est
+    // désormais portée par la légende (`libelleLegendeEst`, cf. dessinerLegendes) —
     // l'indice haut-droite qui la répétait mot pour mot a été retiré pour ne pas afficher deux
     // formulations concurrentes du même état.
     if (niveaux.length === 0) return;
@@ -2726,22 +2850,11 @@ export class LiquidationHeatController {
       }
       return [{ y, poids: b.poids, levierDominant }];
     });
-    ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    for (const item of dechevaucher(candidatsLabel, 15)) {
-      if (item.y < top + 24 || item.y > top + height) continue;
+    this.texte.font = POLICE_TITRE;
+    for (const item of dechevaucher(candidatsLabel, 22)) {
       const label = `EST. ×${item.levierDominant}`;
-      const w = ctx.measureText(label).width;
-      ctx.fillStyle = tokens.surface;
-      ctx.globalAlpha = 0.96;
-      ctx.fillRect(left + 3, item.y - 7, w + 6, 14);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = est(0.9);
-      ctx.lineWidth = 1;
-      ctx.strokeRect(left + 3, item.y - 7, w + 6, 14);
-      ctx.fillStyle = est(0.98);
-      ctx.fillText(label, left + 6, item.y);
+      const w = this.texte.measureText(label).width + 12;
+      this.etiquette(label, left + 4, item.y, w, main, tokens, est(0.9));
     }
   }
 
@@ -2814,20 +2927,109 @@ export class LiquidationHeatController {
     ctx.restore();
   }
 
-  /**
-   * Bloc de légendes en BAS-DROITE du pane (au-dessus de l'axe temps), empilé vers le haut :
-   *  (a) barre d'échelle de couleur gradient (mêmes 24 crans que les cellules) « 0 … maxUsd » +
-   *      caption « Liq heatmap (exécutées) · log » — quand la heatmap est active et peuplée ;
-   *  (b) mini-légende du profil « ▮ shorts ▮ longs » (carrés teintes `--up`/`--down`) — idem ;
-   *  (c) légende « Niveaux ESTIMÉS (modèle levier — approximation) » — dès que la couche EST est
-   *      active (garde-fou BUILD-CONTRACT NON contournable) ;
-   *  (d) mini-CLLD : cumuls de liquidations « ↑ » (au-dessus du spot) / « ↓ » (en-dessous),
-   *      réel (tokens.text) et « EST. » (teinte EST du thème) séparés — au SOMMET de la pile.
-   * Emplacement jamais occupé par les boutons de layout ni la légende du Volume Profile.
-   *
-   * Renvoie le SOMMET de la pile (ligne de base de la prochaine ligne libre, y absolu) : le
-   * repère de bord BAS des niveaux HL hors écran s'y pose au-dessus (hauteur de pile variable).
-   */
+  /** Les liquidations observées sont récapitulées séparément des estimations
+   * et des positions HL. Le profil porte uniquement sur les bougies en vue. */
+  private resumeExec(
+    grid: LiqGrid, main: Bounding, tokens: Tokens, bas: number, apresBouton: number | null,
+  ): number {
+    const ctx = this.texte;
+    const { left, top, width, height } = main;
+    const profil = this.profil;
+    let longs = 0, shorts = 0, maximum = 0, idxMax = 0;
+    for (const [idx, agg] of profil) {
+      longs += agg.longUsd;
+      shorts += agg.shortUsd;
+      const montant = agg.longUsd + agg.shortUsd;
+      if (montant > maximum) { maximum = montant; idxMax = idx; }
+    }
+    const total = longs + shorts;
+    const candles = marketStore.getState().candles;
+    const close = candles[Math.min(candles.length, this.chart.getVisibleRange().to) - 1]?.close;
+    const approx = new Set<number>();
+    for (const c of grid.cells.values()) if (c.approx) approx.add(Math.floor(c.candleTime / 86_400_000));
+    const { mode, bulles, densite } = liqMarksStore.getState();
+    const dominance = mode === "dominance";
+    const colonne = apresBouton !== null;
+    const compact = colonne || width < 500 || height < 340;
+    const w = colonne ? Math.min(126, left + width - apresBouton - 4) : Math.min(compact ? 248 : 330, width - 12);
+    const petit = colonne || height < 300 || (compact && height < 715);
+    const h = (colonne ? 61 : petit ? 44 : compact ? 68 : 110) + (approx.size ? H_LIGNE : 0);
+    if (w < 98 || bas - h < top) return bas;
+    const y = bas - h;
+    // Éviter en priorité les dernières bougies et les étiquettes du tracé.
+    const choisir = (x: number) => {
+      const r = { x0: x, x1: x + w, y0: y, y1: bas };
+      return this.bougies.reduce((n, o) => n + Number(croise(r, o)), 0) +
+        (this.reperes.some(o => croise(r, o)) ? 3 : 0);
+    };
+    const xg = left + 6, xd = left + width - w - 6;
+    const x = colonne ? left + width - w - 4 : choisir(xg) <= choisir(xd) ? xg : xd;
+    const curseur = this.dernierCrosshair;
+    if (curseur?.paneId === CANDLE_PANE_ID && curseur.y !== undefined && curseur.y > y - 3 &&
+        curseur.x !== undefined && curseur.x >= x && curseur.x <= x + w) return bas;
+    this.reperes.push({ x0: x, x1: x + w, y0: y, y1: bas });
+    this.cadre(x, y, w, h, tokens);
+    const debut = x + (colonne ? 6 : 10), fin = x + w - (colonne ? 6 : 10);
+    const texte = (s: string, px: number, y: number, max: number, couleur = tokens.text, droite = false) => {
+      ctx.textAlign = droite ? "right" : "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = couleur;
+      ctx.fillText(s, px, y, Math.max(1, max));
+    };
+    ctx.font = POLICE_TITRE;
+    const { chargement, historiqueIncomplet } = liqEventsStore.getState();
+    const titre = colonne ? (chargement || historiqueIncomplet ? "Partiel" : "LIQ") :
+      compact ? (historiqueIncomplet ? "Partiel" : chargement ? "LIQ · total partiel" : "Liquidations visibles") :
+      historiqueIncomplet ? "LIQ · Historique partiel" :
+      chargement ? "Liquidations · historique en cours" : "Liquidations observées · période affichée";
+    const largeurTotal = colonne ? Math.min(63, ctx.measureText(formatUsd(total)).width + 2) : 82;
+    texte(titre, debut, y + 14, fin - debut - largeurTotal - 3);
+    texte(formatUsd(total), fin, y + 14, largeurTotal, tokens.text, true);
+    ctx.font = POLICE;
+    const ligne = y + 32;
+    const tailleCase = colonne ? 6 : 8;
+    const decalage = colonne ? 9 : 13;
+    const debutShorts = colonne ? debut : x + w / 2;
+    const ligneShorts = colonne ? ligne + 17 : ligne;
+    ctx.fillStyle = tokens.down;
+    ctx.fillRect(debut, ligne - tailleCase / 2, tailleCase, tailleCase);
+    ctx.fillStyle = tokens.up;
+    ctx.fillRect(debutShorts, ligneShorts - tailleCase / 2, tailleCase, tailleCase);
+    texte("Longs " + formatUsd(longs), debut + decalage, ligne, colonne ? w - 21 : w / 2 - 26);
+    texte("Shorts " + formatUsd(shorts), debutShorts + decalage, ligneShorts, colonne ? w - 21 : w / 2 - 23);
+    if (!petit) {
+      this.barrePartage(debut, y + 44, w - 20, total > 0 ? longs / total : 0, tokens);
+      if (compact) {
+        texte(dominance ? "Couleur du côté dominant" : "Intensité selon le montant", debut, y + 58, w - 20, tokens.textDim);
+      } else {
+        if (close !== undefined) {
+          const cumuls = cumulsAutourSpot(profil, grid.taille, [], close);
+          texte(`Au-dessus du cours ${formatUsd(cumuls.reelAuDessus)}  ·  En dessous ${formatUsd(cumuls.reelEnDessous)}`, debut, y + 63, w - 20, tokens.textDim);
+        }
+        if (densite !== "detail") {
+          texte("Cumul max · " + tranche(idxMax, grid.taille), debut, y + 80, w - 108);
+          texte(formatUsd(maximum), fin, y + 80, 78, tokens.text, true);
+        } else if (dominance) {
+          texte("Couleur selon le côté dominant", debut, y + 80, w - 20, tokens.textDim);
+        } else {
+          texte("Montant par case · échelle log", debut, y + 80, w - 179, tokens.textDim);
+          for (let i = 0; i < 24; i++) {
+            ctx.fillStyle = `rgb(${couleurRampeArrets(i / 23, tokens.rampe).join(",")})`;
+            ctx.fillRect(fin - 148 + i * 3, y + 76, 3, 7);
+          }
+          texte(formatUsd(grid.maxUsd), fin, y + 80, 71, tokens.text, true);
+        }
+        texte(densite !== "detail"
+          ? "Pics par tranche de prix · Barres sur toute la période"
+          : (bulles ? "Bulles = gros montants  ·  " : "") + "Barres = cumul par prix", debut, y + 96, w - 20, tokens.textDim);
+      }
+    }
+    if (approx.size) texte(colonne ? "≈ Coinalyze" : `Prix estimés · Coinalyze ≈ sur ${approx.size} j`, debut, bas - 10, w - 20, tokens.text);
+    return y - 6;
+  }
+
+  /** Les légendes des niveaux donnent toujours l'état et la couverture de
+   * chaque source. Leur bord haut limite les repères HL hors champ. */
   private dessinerLegendes(
     main: Bounding,
     tokens: Tokens,
@@ -2836,129 +3038,73 @@ export class LiquidationHeatController {
     hlActif: boolean,
     raisonHl: string | null,
   ): number {
-    const ctx = this.ctx;
+    const ctx = this.texte;
     const { left, top, width, height } = main;
     const xRight = left + width;
     const grid = heatActif ? this.derniereGrille : null;
-    let yb = top + height - 4; // bord bas du bloc, juste au-dessus de l'axe temps
-    ctx.font = "11px ui-monospace, SFMono-Regular, monospace";
-
-    // Fond translucide `--surface` sous chaque ligne de la pile : elle est peinte PAR-DESSUS les
-    // heatmaps (cellules ambre HL, rampe des exécutées) et le texte nu s'y noyait — constaté le
-    // 25/09/2026 avec LIQHL actif, la ligne des cumuls ↑/↓ devenait illisible. `xGauche`/`largeur`
-    // = emprise horizontale du texte de la ligne dont `yb` est le bas.
-    const fond = (xGauche: number, largeur: number): void => {
-      const style = ctx.fillStyle;
-      ctx.fillStyle = tokens.surface;
-      ctx.globalAlpha = FOND_LEGENDE_ALPHA;
-      ctx.fillRect(xGauche - 2, yb - H_LIGNE_LEGENDE, largeur + 4, H_LIGNE_LEGENDE + 1);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = style;
-    };
-    // Ligne alignée à droite (bord `xRight − 4`, ligne de base basse `yb`) posée sur son fond.
+    const compact = width < 580 || height < 340;
+    const niveaux = estActif ? this.derniersNiveaux ?? [] : [];
+    let yb = top + height - 6;
+    // Le bouton Indicateurs est ancré en bas à gauche du prix sur les
+    // petits panneaux. Ranger le bilan à côté si possible, sinon au-dessus.
+    const panneau = this.container.querySelector<HTMLElement>("[data-overlay-legend]");
+    const bouton = panneau?.nextElementSibling;
+    let apresBouton: number | null = null;
+    if (bouton instanceof HTMLButtonElement && bouton.offsetWidth > 0) {
+      const finBouton = bouton.offsetLeft + bouton.offsetWidth + 6;
+      if (grid && !estActif && !hlActif && !panneau?.offsetHeight && xRight - finBouton >= 104) {
+        apresBouton = finBouton;
+      } else {
+        yb = Math.min(yb, (panneau?.offsetHeight ? panneau.offsetTop : bouton.offsetTop) - 5);
+      }
+    }
     const ecrireADroite = (texte: string, couleur: string): void => {
+      ctx.font = POLICE;
       ctx.textAlign = "right";
-      ctx.textBaseline = "bottom";
-      const w = ctx.measureText(texte).width;
-      fond(xRight - 4 - w, w);
-      ctx.fillStyle = couleur;
-      ctx.fillText(texte, xRight - 4, yb);
-    };
-
-    // (a) + (b) : uniquement quand la heatmap est active ET a produit une grille (des liquidations).
-    if (grid !== null) {
-      // (a) barre d'échelle gradient 84×8 px (mêmes 24 crans que les cellules). Mode intensité :
-      // rampe viridis, « 0 » à gauche, formatUsd(maxUsd) à droite. Mode dominance : gradient
-      // DIVERGENT down → (mélange pâle au centre) → up — mêmes teintes/alphas que les cellules
-      // (0.35 + 0.65×|deseq|) —, extrémités étiquetées « longs » / « shorts ».
-      const dominance = liqMarksStore.getState().mode === "dominance";
-      ctx.textAlign = "right";
-      ctx.textBaseline = "bottom";
-      ctx.font = "11px ui-monospace, SFMono-Regular, monospace";
-      const maxTxt = dominance ? "shorts" : formatUsd(grid.maxUsd);
-      const wMax = ctx.measureText(maxTxt).width;
-      const barW = 84;
-      const barH = 8;
-      const barRight = xRight - 4 - wMax - 4;
-      const barLeft = barRight - barW;
-      const barTop = yb - barH;
-      const gaucheLigne = barLeft - 4 - ctx.measureText(dominance ? "longs" : "0").width;
-      fond(gaucheLigne, xRight - 4 - gaucheLigne);
-      for (let i = 0; i < 24; i++) {
-        if (dominance) {
-          const d = (2 * i) / 23 - 1; // cran → deseq ∈ [-1, +1] (longs → shorts)
-          const [r, g, b] = d >= 0 ? tokens.upRgb : tokens.downRgb;
-          ctx.fillStyle = `rgba(${r},${g},${b},${(0.35 + 0.65 * Math.abs(d)).toFixed(3)})`;
-        } else {
-          const [r, g, b] = couleurRampeArrets(i / 23, tokens.rampe);
-          ctx.fillStyle = `rgb(${r},${g},${b})`;
-        }
-        ctx.fillRect(barLeft + (barW * i) / 24, barTop, barW / 24 + 1, barH); // +1 : pas de couture
-      }
-      ctx.fillStyle = tokens.textDim;
-      ctx.fillText(maxTxt, xRight - 4, yb); // borne haute (maxUsd / « shorts ») à droite de la barre
-      ctx.fillText(dominance ? "longs" : "0", barLeft - 4, yb); // borne basse à gauche de la barre
-      yb -= 13;
-      // caption — « Coinalyze ≈ sur N j » annonce la part du buffer issue du repli
-      // historique approximé (jours sans événement réel, cf. joursSansEvenements).
-      const joursApprox = joursApproxDansEvenements(liqEventsStore.getState().events);
-      const suffixeApprox = joursApprox > 0 ? ` · Coinalyze ≈ sur ${joursApprox} j` : "";
-      ecrireADroite(`Liq heatmap (exécutées) · ${dominance ? "dominance" : "log"}${suffixeApprox}`, tokens.textDim);
-      yb -= 14;
-
-      // (b) mini-légende profil « ▮ shorts ▮ longs » (shorts = --up, longs = --down).
-      ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      const sq = 7;
-      const gap = 3;
-      const gap2 = 8;
-      const wSh = ctx.measureText("shorts").width;
-      const wLo = ctx.measureText("longs").width;
-      const totalW = sq + gap + wSh + gap2 + sq + gap + wLo;
-      let x = xRight - 4 - totalW;
-      const ymid = yb - 6;
-      fond(x, totalW);
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = tokens.up;
-      ctx.fillRect(x, ymid - sq / 2, sq, sq);
-      ctx.globalAlpha = 1;
-      x += sq + gap;
-      ctx.fillStyle = tokens.textDim;
-      ctx.fillText("shorts", x, ymid);
-      x += wSh + gap2;
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = tokens.down;
-      ctx.fillRect(x, ymid - sq / 2, sq, sq);
-      ctx.globalAlpha = 1;
-      x += sq + gap;
-      ctx.fillStyle = tokens.textDim;
-      ctx.fillText("longs", x, ymid);
-      yb -= 14;
+      const lignes: string[] = [];
+      let ligne = "";
+      for (const mot of texte.split(" ")) {
+        const suivante = ligne ? ligne + " " + mot : mot;
+        if (ligne && ctx.measureText(suivante).width > width - 20) {
+          lignes.push(ligne);
+          ligne = mot;
+        } else ligne = suivante;
+      }
+      if (ligne) lignes.push(ligne);
+      for (const s of lignes.reverse()) {
+        if (yb - H_LIGNE < top) break;
+        const w = Math.min(width - 20, ctx.measureText(s).width);
+        ctx.fillStyle = tokens.surface;
+        ctx.fillRect(xRight - w - 14, yb - H_LIGNE, w + 12, H_LIGNE);
+        ctx.fillStyle = couleur;
+        ctx.fillText(s, xRight - 8, yb - H_LIGNE / 2, width - 20);
+        yb -= H_LIGNE;
+      }
+      yb -= 2;
+    };
+    if (heatActif && grid === null) {
+      ecrireADroite(grapheSansPerp(marketStore.getState()) ? "Liquidations · marché sans perpétuel" :
+        liqEventsStore.getState().historiqueIncomplet ? "Historique partiel · aucune donnée sur cette période" :
+        liqEventsStore.getState().chargement ? "Chargement des liquidations…" :
+        liqEventsStore.getState().enAttente ? "Liquidations · en attente du flux" : "Aucune liquidation reçue sur cette période", tokens.textDim);
+    }
 
-      // (b bis) mini-légende des bulles de clusters — quand la couche est active.
-      if (liqMarksStore.getState().bulles) {
-        ecrireADroite("● bulles = clusters ≥ P70 · rayon ∝ √USD", tokens.textDim);
-        yb -= 14;
+    // Une couche active sans données conserve toujours sa raison.
+    if (estActif) {
+      const { symbol, candles } = marketStore.getState();
+      const close = candles[Math.min(candles.length, this.chart.getVisibleRange().to) - 1]?.close;
+      const couleur = `rgb(${tokens.estRgb.join(",")})`;
+      if (niveaux.length && close !== undefined) {
+        const { estAuDessus, estEnDessous } = cumulsAutourSpot(new Map(), 0, niveaux, close);
+        const haut = formatUsd(estAuDessus), bas = formatUsd(estEnDessous);
+        ecrireADroite(compact ? `Modèle EST. ↑ ${haut}  ↓ ${bas}` :
+          `Niveaux ESTIMÉS · modèle de levier · au-dessus ${haut} · en dessous ${bas}`, couleur);
+      } else {
+        ecrireADroite(libelleLegendeEst(symbol, oiHistStore.getState().hist.length > 0, niveaux.length), couleur);
       }
     }
 
-    // (c) légende EST — dessinée dès que la couche est active (étiquetage non contournable),
-    // AVEC la raison quand la couche est vide (cf. libelleLegendeEst) : ON-mais-vide ne doit
-    // jamais être indistinguable de OFF.
-    if (estActif) {
-      ecrireADroite(
-        libelleLegendeEst(
-          marketStore.getState().symbol,
-          oiHistStore.getState().hist.length > 0,
-          (this.derniersNiveaux ?? []).length,
-        ),
-        `rgba(${tokens.estRgb.join(",")},0.95)`,
-      );
-      yb -= 14;
-    }
-
-    // (c bis) légende LIQ HL RÉELS — dessinée dès que la couche est active, AVANT (d) : ce
-    // dernier peut sortir tôt (aucune bougie visible), ce qui escamoterait la légende.
     // Cumuls ↑/↓ sur TOUS les niveaux valides de l'échantillon autour du prix LIVE (close de la
     // dernière bougie CHARGÉE, même référence que les barres) — calculés ici, indépendamment de
     // `dessinerNiveauxHl`.
@@ -2970,13 +3116,17 @@ export class LiquidationHeatController {
       const candlesHl = marketStore.getState().candles;
       const prixLive = candlesHl[candlesHl.length - 1]?.close;
       const cumuls = raisonHl !== null || prixLive === undefined ? null : cumulsHl(hl.niveaux, prixLive);
-      ecrireADroite(
-        libelleLegendeHl(hl.etat, hl.adressesScannees, hl.niveaux.length, cumuls, raisonHl, hl.source, hl.progression),
-        tokens.textDim,
-      );
-      yb -= 14;
+      if (compact && cumuls && hl.etat === "ok" && !hl.progression) {
+        ecrireADroite(`HL ouverts · ↑ ${formatUsd(cumuls.auDessus)}  ↓ ${formatUsd(cumuls.enDessous)}`, tokens.textDim);
+        const source = hl.source === "navigateur" ? "Relevé seul" : "HL";
+        ecrireADroite(`${source} · ${hl.adressesScannees} adresses · ${hl.niveaux.length} pos.`, tokens.text);
+      } else {
+        ecrireADroite(libelleLegendeHl(hl.etat, hl.adressesScannees, hl.niveaux.length,
+          cumuls, raisonHl, hl.source, hl.progression), tokens.textDim);
+        if (compact && hl.source === "navigateur") ecrireADroite("HL direct · relevé seul", tokens.text);
+      }
     }
-    if (hlActif && raisonHl === null) {
+    if (hlActif && raisonHl === null && !(compact && hlLiqStore.getState().source === "navigateur")) {
       // (c ter) légende HL HEATMAP (instantanés historiques) : nb d'instantanés, adresses
       // scannées, couverture MESURÉE de l'OI et trous de collecte (« daemon éteint ») —
       // l'échantillonnage du leaderboard n'est jamais présenté comme exhaustif.
@@ -3015,53 +3165,8 @@ export class LiquidationHeatController {
         ),
         `rgba(${ambre[0]},${ambre[1]},${ambre[2]},0.95)`,
       );
-      yb -= 14;
     }
 
-    // (d) mini-CLLD : cumuls au-dessus/en-dessous du SPOT (close de la dernière bougie
-    // visible — même source que la taille de bucket de la grille), scope = plage visible.
-    // Partie réelle depuis le profil de la grille en cache (recalcul O(buckets) par frame
-    // dirty), partie « EST. » depuis les niveaux estimés mémoïsés — chacune affichée
-    // SEULEMENT si sa couche est active/peuplée. Ligne ↓ tracée d'abord (empilement vers le
-    // haut) : la ligne ↑ finit au sommet de la pile, comme au-dessus/en-dessous à l'écran.
-    const niveaux = estActif ? this.derniersNiveaux ?? [] : [];
-    if (grid !== null || niveaux.length > 0) {
-      const candles = marketStore.getState().candles;
-      const range = this.chart.getVisibleRange();
-      const derniereVisible = candles[Math.min(candles.length, range.to) - 1];
-      if (derniereVisible === undefined) return yb;
-      const cumuls = cumulsAutourSpot(
-        grid !== null ? profilParPrix(grid) : new Map(),
-        grid?.taille ?? 0,
-        niveaux,
-        derniereVisible.close,
-      );
-      ctx.font = "11px ui-monospace, SFMono-Regular, monospace";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "bottom";
-      const ligne = (prefixe: string, reel: number | null, est: number | null): void => {
-        // La ligne n'apparaît que si au moins un des montants AFFICHÉS est > 0.
-        if (!((reel ?? 0) > 0 || (est ?? 0) > 0)) return;
-        let gauche = reel !== null ? `${prefixe} ${formatUsd(reel)}` : prefixe;
-        if (est !== null) gauche += reel !== null ? " · " : " ";
-        const droite = est !== null ? `EST. ${formatUsd(est)}` : "";
-        const wGauche = ctx.measureText(gauche).width;
-        const wDroite = ctx.measureText(droite).width;
-        const x = xRight - 4 - wGauche - wDroite;
-        fond(x, wGauche + wDroite);
-        ctx.fillStyle = tokens.text;
-        ctx.fillText(gauche, x, yb);
-        if (droite !== "") {
-          ctx.fillStyle = `rgba(${tokens.estRgb.join(",")},0.95)`;
-          ctx.fillText(droite, x + wGauche, yb);
-        }
-        yb -= 14;
-      };
-      const reelAffiche = grid !== null;
-      ligne("↓", reelAffiche ? cumuls.reelEnDessous : null, estActif ? cumuls.estEnDessous : null);
-      ligne("↑", reelAffiche ? cumuls.reelAuDessus : null, estActif ? cumuls.estAuDessus : null);
-    }
-    return yb;
+    return grid ? this.resumeExec(grid, main, tokens, yb, apresBouton) : yb;
   }
 }
-

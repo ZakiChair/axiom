@@ -19,7 +19,6 @@ import { uiSectionsStore } from "./store/ui-sections";
 import { useMobileLayout } from "./hooks/useMobileLayout";
 import { SessionStrip } from "./components/SessionStrip";
 import { TickerBand } from "./components/TickerBand";
-import { DrawingToolbar } from "./components/DrawingToolbar";
 import { ChartGrid } from "./chart/ChartGrid";
 import { voirSignalAxis, vueAxis, vueCourbe } from "./lib/vueCourbe";
 import { MarketHeader } from "./components/MarketHeader";
@@ -177,6 +176,7 @@ function AlertsPanelFallback() {
   );
 }
 
+const DrawingToolbar = lazy(() => import("./components/DrawingToolbar").then(m => ({ default: m.DrawingToolbar })));
 const ChartLayers = lazy(() => import("./components/ChartLayers").then(m => ({ default: m.ChartLayers })));
 const Watchlist = lazy(() => import("./components/Watchlist").then(m => ({ default: m.Watchlist })));
 const CompareControl = lazy(() => import("./components/CompareControl").then(m => ({ default: m.CompareControl })));
@@ -344,7 +344,13 @@ export function App() {
       {/* min-h-0 indispensable pour que le graphe (flex-1) prenne une hauteur réelle. */}
       <main className="relative flex min-h-0 flex-1">
         {/* Barre d'outils de dessin verticale, à gauche du graphe. */}
-        {!plein && <DrawingToolbar mobileOpen={dessinsOuverts} onClose={() => setDessinsOuverts(false)} />}
+        {!plein && (
+          <ErrorBoundary scope="Outils de dessin" compact recovery="reload">
+            <Suspense fallback={mobile ? null : <div aria-hidden className="w-[54px] shrink-0" />}>
+              <DrawingToolbar mobileOpen={dessinsOuverts} onClose={() => setDessinsOuverts(false)} />
+            </Suspense>
+          </ErrorBoundary>
+        )}
         {/* min-w-0 : la grille de graphes peut rétrécir face aux panneaux latéraux. */}
         <div ref={chartAreaRef} className="relative isolate z-0 min-w-0 flex-1">
           <ErrorBoundary scope="Graphiques">

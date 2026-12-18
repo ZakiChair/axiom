@@ -28,6 +28,7 @@ elif [[ "${1:-}" == "--e2e" && "$#" == 1 ]]; then
     sources-automatiques server-credentials fund-fraicheur cot-lisibilite cot-graphique \
     quatre-lots-sauvegardes quatre-lots-backtest quatre-lots-funding-indicateurs \
     quatre-lots-decisions quatre-lots-alertes quatre-lots-indicateurs quatre-lots-data \
+    lisibilite-graphe lisibilite-fonctions navigation-fonctions liq-lecture lecture-carte-liq lecture-liquidations densite-liq chargement-carte-liq clotures-liquidations \
     analyse-liquidite analyse-macro analyse-chain-geo analyse-brief analyse-risque-carry analyse-expy
 elif [[ "$#" != 0 ]]; then
   echo "Usage : $0 [--e2e|--mobile]" >&2

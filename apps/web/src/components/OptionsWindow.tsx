@@ -82,7 +82,9 @@ import { windowManagerStore, mirrorOpenState } from "../store/windowManager";
 import { ecoStore } from "../store/eco";
 import { valeurVersPixel, pixelVersValeur, type Domaine } from "../lib/domaineAxe";
 import { useDomaineZoom } from "../hooks/useDomaineZoom";
-import { EnTeteFenetre, Segmente, Select } from "./ui";
+import { Segmente, Select } from "./ui";
+import { themeStore } from "../store/theme";
+import "./omon/lecture.css";
 import {
   dessinerSmile,
   dessinerHeatmapOi,
@@ -165,6 +167,12 @@ const REFRESH_MS = 60_000; // ~1 min.
 // ETF CBOE (IBIT/ETHA) : ~1,2 Mo par appel pour une cotation différée d'environ 15 min.
 const REFRESH_ETF_MS = 5 * 60_000;
 const DEVISES = ["BTC", "ETH"] as const;
+const VUES = [
+  ["smile", "Smile", "Volatilité"],
+  ["gexdex", "GEX/DEX", "Expositions"],
+  ["heatmap", "Heatmap OI", "Positions"],
+  ["termiv", "Term IV", "Échéances"],
+] as const;
 type Devise = (typeof DEVISES)[number];
 
 // ─────────────────────────── Agrégations dérivées (pures, hors réseau) ───────────────────────────
@@ -442,19 +450,34 @@ export function OptionsWindow() {
     : profilGexSpot(pointsPortee, profil.points.map((p) => p.spot), nowMs).flipReel,
   [pointsPortee, profil, nowMs]);
 
+  // Une fenêtre flottante peut changer de largeur indépendamment du navigateur.
+  // Adapter aussi le repère du survol en redessinant au nouveau format réel.
+  const theme = useStore(themeStore, (s) => s.theme);
+  const [largeur, setLargeur] = useState(0);
+  const conteneur = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = conteneur.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([taille]) => {
+      if (taille) setLargeur(taille.contentRect.width);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   // Redessine le smile à chaque changement de données (fenêtre ouverte, vue smile).
   useEffect(() => {
     if (!open || vue !== "smile") return;
     const canvas = refCanvas.current;
     if (canvas && domaine) dessinerSmile(canvas, pointsEcheance, underlying, maxPain, domaine);
     else if (canvas) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-  }, [open, vue, pointsEcheance, underlying, maxPain, domaine]);
+  }, [open, vue, pointsEcheance, underlying, maxPain, domaine, largeur, theme]);
 
   useEffect(() => {
     setSurvolSmile(null);
     setSurvolHeatmap(null);
     setSurvolTermIv(null);
-  }, [devise, expiry, portee, cboeTicker]);
+  }, [devise, expiry, portee, cboeTicker, largeur, vue]);
 
   // ─────────────────────────── Instantanés quotidiens (ΔOI, surface à maturité constante) ───────────────────────────
 
@@ -500,17 +523,6 @@ export function OptionsWindow() {
     }
     return call > 0 ? put / call : NaN;
   }, [chain]);
-  // Notionnel OI : Σ(OI × spot) sur toute la chaîne, en USD. NaN si spot indisponible.
-  const notionnelOi = useMemo(() => {
-    if (!Number.isFinite(spotChaine)) return NaN;
-    let somme = 0;
-    for (const p of chain) {
-      if (!Number.isFinite(p.openInterest)) continue;
-      somme += p.openInterest * spotChaine;
-    }
-    return somme;
-  }, [chain, spotChaine]);
-
   // Grille OI/GEX (toutes échéances) — recalculée quand la vue heatmap est active. nowMs au
   // bord du composant (comme gexDexPoints/skew25) ; la logique pure reçoit nowMs injecté.
   const grilleOi = useMemo<GrilleOi | null>(
@@ -553,15 +565,14 @@ export function OptionsWindow() {
     ? (deltaOiCarte.cellules.get(`${survolHeatmap.expiryMs}|${survolHeatmap.strike}`) ?? null)
     : null;
 
-  // Redessine la heatmap (données/vue/métrique/thème/survol). Le thème repeint via majTs (les
-  // tokens sont lus au dessin) ; survol pilote le liseré.
+  // Les couleurs sont relues au dessin et le liseré suit la cellule survolée.
   useEffect(() => {
     if (!open || vue !== "heatmap") return;
     const canvas = heatmapCanvasRef.current;
     if (canvas && grilleOi) {
       dessinerHeatmapOi(canvas, grilleOi, bandeOiDesc, heatmapMetrique, spotChaine, survolHeatmap, deltaOiCarte);
     } else if (canvas) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-  }, [open, vue, grilleOi, bandeOiDesc, heatmapMetrique, spotChaine, survolHeatmap, majTs, deltaOiCarte]);
+  }, [open, vue, grilleOi, bandeOiDesc, heatmapMetrique, spotChaine, survolHeatmap, majTs, deltaOiCarte, largeur, theme]);
 
   // Cellule survolée : inverse la géométrie (colonne/ligne depuis les pixels) vers échéance/strike.
   const onSurvolHeatmap = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -638,11 +649,11 @@ export function OptionsWindow() {
     };
   }, [surfaceCourante, archiveSurface, devise, nowMs]);
 
-  // Mouvement attendu par échéance (straddle ATM au forward + EM IV) — même garde de vue que la
-  // term structure ; fonction pure de data/mouvementAttendu, nowMs injecté au bord.
+  // Même calcul pour le tableau de toutes les échéances et la lecture de la seule date du smile.
   const mouvements = useMemo<PointMouvementAttendu[]>(
-    () => (vue === "termiv" ? mouvementsAttendus(chain, nowMs) : []),
-    [vue, chain, nowMs],
+    () => vue === "termiv" ? mouvementsAttendus(chain, nowMs)
+      : vue === "smile" ? mouvementsAttendus(pointsEcheance, nowMs) : [],
+    [vue, chain, pointsEcheance, nowMs],
   );
 
   // Calendrier ECO (store déjà partagé avec la fenêtre ECO et les marqueurs chart) : chargé
@@ -668,12 +679,12 @@ export function OptionsWindow() {
     [vue, termIvPoints, evenementsVol, finCouvertureEco, nowMs],
   );
 
-  // Redessine la term structure (données/vue/DVOL/survol ; thème repeint via majTs, tokens lus au dessin).
+  // Les échéances reprennent la largeur et le thème de la fenêtre comme les autres canevas.
   useEffect(() => {
     if (!open || vue !== "termiv") return;
     const canvas = termIvCanvasRef.current;
     if (canvas) dessinerTermIv(canvas, termIvPoints, dvol, survolTermIv, segmentsFwd);
-  }, [open, vue, termIvPoints, dvol, survolTermIv, segmentsFwd, majTs]);
+  }, [open, vue, termIvPoints, dvol, survolTermIv, segmentsFwd, majTs, largeur, theme]);
 
   // Point survolé : inverse la géométrie (colonne ordinale depuis les pixels) — MÊMES paddings que
   // le dessin (TERMIV_PAD_*), leçon HEATMAP_PAD.
@@ -717,27 +728,20 @@ export function OptionsWindow() {
   };
 
   return (
-    <>
-      {vue !== "gexdex" && <EnTeteFenetre mnemo="OMON" titre="Options" sousTitre="Smile IV · max pain · GEX/DEX · heatmap OI · term IV" />}
-
-      <div className="min-w-0 px-4 py-3">
-        {/* Bascule de vue : Smile ↔ GEX/DEX ↔ Heatmap OI */}
-        <div className="mb-3">
-          <Segmente
-            options={[
-              { id: "smile", label: "Smile" },
-              { id: "gexdex", label: "GEX/DEX" },
-              { id: "heatmap", label: "Heatmap OI" },
-              { id: "termiv", label: "Term IV" },
-            ] as const}
-            actif={vue}
-            onChange={setVue}
-          />
+    <div ref={conteneur} className="omon-fenetre min-w-0 px-3 py-2">
+        <h2 className="sr-only">Options</h2>
+        <div className="omon-navigation" role="group" aria-label="Vues du marché des options">
+          {VUES.map(([id, nom, usage]) =>
+            <button key={id} type="button" aria-pressed={vue === id} aria-label={nom} aria-description={usage}
+              onClick={() => setVue(id)}>
+              {usage}<span>{nom}</span>
+            </button>
+          )}
         </div>
 
         {/* En GEX/DEX : bascules classe (crypto/actions) + métrique (GEX/DEX) */}
         {vue === "gexdex" && (
-          <div className="mb-2 flex flex-wrap items-center gap-2">
+          <div className="omon-marches mb-2 flex flex-wrap items-center gap-2">
             <Segmente
               options={[
                 { id: "crypto", label: "Crypto" },
@@ -819,7 +823,7 @@ export function OptionsWindow() {
 
         {/* Sélecteurs devise + échéance Deribit (smile ET gex/dex crypto) */}
         {(vue === "smile" || (vue === "gexdex" && classe === "crypto")) && (
-          <div className="mb-2 flex flex-wrap items-center gap-2">
+          <div className="omon-echeance mb-2 flex flex-wrap items-center gap-2">
             {vue === "smile" ? <Segmente options={DEVISES.map((d) => ({ id: d, label: d }))} actif={devise} onChange={setDevise} />
               : <Segmente options={[{ id: "toutes", label: "Toutes échéances" }, { id: "selection", label: "Échéance sélectionnée" }] as const} actif={portee} onChange={setPortee} />}
             <Select
@@ -838,7 +842,7 @@ export function OptionsWindow() {
                     year: "2-digit",
                     timeZone: "UTC",
                   })}{" "}
-                  · {joursAvant(e.expiryMs)} · {e.count} opt
+                  · {joursAvant(e.expiryMs)}{largeur > 340 && ` · ${e.count} opt`}
                 </option>
               ))}
             </Select>
@@ -846,13 +850,13 @@ export function OptionsWindow() {
         )}
 
         {(vue !== "gexdex" || classe === "crypto") && (
-          <ResumeMarcheOptions compacte={vue === "gexdex"} devise={devise} resume={resumeMarche} loading={loading} erreur={erreur}
+          <ResumeMarcheOptions compacte etroite={largeur > 0 && largeur <= 510} devise={devise} resume={resumeMarche} loading={loading} erreur={erreur}
             majTs={majTs} observedAt={observedAt} nowMs={nowMs} onRefresh={actualiser} />
         )}
 
         {/* Sélecteurs ticker + échéance CBOE (gex/dex actions) */}
         {vue === "gexdex" && classe === "actions" && (
-          <div className="mb-3 flex items-center gap-2">
+          <div className="omon-echeance mb-3 flex flex-wrap items-center gap-2">
             <Segmente
               options={CBOE_TICKERS.map((t) => ({
                 id: t,
@@ -877,7 +881,7 @@ export function OptionsWindow() {
                     year: "2-digit",
                     timeZone: "UTC",
                   })}{" "}
-                  · {joursAvant(e.expiryMs)} · {e.count} opt
+                  · {joursAvant(e.expiryMs)}{largeur > 340 && ` · ${e.count} opt`}
                 </option>
               ))}
             </Select>
@@ -891,9 +895,6 @@ export function OptionsWindow() {
         {/* ─────────── Vue SMILE (existante) — bloc TOUJOURS monté (canvas useDomaineZoom), cf. VueSmile ─────────── */}
         <VueSmile
           visible={vue === "smile"}
-          loading={loading}
-          majTs={majTs}
-          erreur={erreur}
           refCanvas={refCanvas}
           survolSmile={survolSmile}
           onSurvolSmile={onSurvolSmile}
@@ -905,7 +906,10 @@ export function OptionsWindow() {
           pcRatio={pcRatio}
           skew25={skew25}
           pcVolRatio={pcVolRatio}
-          notionnelOi={notionnelOi}
+          resume={resumeMarche}
+          mouvement={mouvements[0]}
+          devise={devise}
+          selection={pointsEcheance.length > 0}
           niveauProba={niveauProba}
           onNiveauProba={setNiveauProba}
           niveauDefaut={niveauDefaut}
@@ -952,6 +956,7 @@ export function OptionsWindow() {
           survolHeatmap={survolHeatmap}
           celluleSurvol={celluleSurvol}
           grilleOi={grilleOi}
+          bande={bandeOiDesc}
           primeCellule={primeCellule}
           deltaOi={{
             devise,
@@ -981,7 +986,6 @@ export function OptionsWindow() {
           surface={donneesSurface}
           nowMs={nowMs}
         />
-      </div>
-    </>
+    </div>
   );
 }

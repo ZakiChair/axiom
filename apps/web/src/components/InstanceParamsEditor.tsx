@@ -4,6 +4,37 @@ import type { ActiveIndicator } from "../store/indicators";
 import { SelecteurUnite } from "../chart/SelecteurUnite";
 import { Input, Select } from "./ui";
 
+// Traduire uniquement la présentation pour garder les valeurs attendues
+// par les indicateurs et les paramètres des sessions déjà sauvegardées.
+const LIBELLES: Record<string, string> = {
+  "BB length": "Période de Bollinger",
+  "ROC Length": "Période du ROC",
+  "ATR Length": "Période de l’ATR",
+  "Sum Length": "Fenêtre de cumul",
+  "StdDev Length": "Période de l’écart-type",
+  "Smooth Length": "Période de lissage",
+  "Lookback (barres)": "Recul (bougies)",
+  "Buckets de volume": "Tranches de volume",
+  "Cutoff coef": "Coefficient de filtrage",
+  "Vol max coef": "Plafond du volume (× moyenne)",
+  "ATR mult": "Multiplicateur ATR",
+  "σ mult": "Multiplicateur de l’écart-type",
+  "Multiplicateur trailing ATR": "Stop suiveur (× ATR)",
+  Offset: "Décalage",
+  Long: "Période longue",
+  Short: "Période courte",
+  Mid: "Période intermédiaire",
+  Streak: "Période des séries de hausses ou de baisses",
+  PercentRank: "Période du rang centile",
+  Annual: "Périodes par an",
+  Percent: "Écart (%)",
+};
+
+const SOURCES: Record<string, string> = {
+  open: "Ouverture", close: "Clôture", high: "Plus haut", low: "Plus bas",
+  hl2: "HL2", hlc3: "HLC3", ohlc4: "OHLC4",
+};
+
 export function InstanceParamsEditor({
   def,
   instance,
@@ -34,7 +65,7 @@ export function InstanceParamsEditor({
         >
           {input.options.map((opt) => (
             <option key={opt} value={opt}>
-              {opt}
+              {SOURCES[opt] ?? opt}
             </option>
           ))}
         </Select>
@@ -81,7 +112,7 @@ export function InstanceParamsEditor({
     <div className="flex flex-col gap-1.5 px-2 pb-2">
       {def.inputs.filter(input => !modeAxisAffiche || (input.key !== "repliConfirme" && input.key !== "troisClotures")).map((input) => (
         <label key={input.key} className="flex items-center justify-between gap-2 text-xs text-neutral-300">
-          <span className="truncate">{input.name}</span>
+          <span className="min-w-0 break-words">{LIBELLES[input.name] ?? input.name}</span>
           {renderControl(input)}
         </label>
       ))}

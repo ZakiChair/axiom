@@ -44,10 +44,7 @@ import { basePerp, hyperliquidCoin } from "../data/symbol";
 import { dureeTimeframeMs } from "../data/backtestData";
 import { histFunding, histOiUsd } from "../data/referentiels";
 import { stablecoinsSupplyProvider } from "../data/macro/stablecoins";
-import { fetchNvtHistory } from "../data/onchain/blockchainNvt";
-import { fetchCoinMetrics } from "../data/onchain/coinmetrics";
 import { fetchQuarterlyBasisHistory } from "../data/binanceDapi";
-import { fetchLsAccountRatio, fetchLsTopTraderRatio, fetchTakerRatio } from "../data/positioning";
 import { fetchFearGreedHistory } from "../data/marketOverview";
 import { deltaDepuisKlinesPerp, timeframeToFapiInterval } from "../data/binanceFutures";
 import { binanceAdapter } from "../data/binance";
@@ -527,18 +524,15 @@ async function rawFetch(id: AuxSeriesId, symbol: string, timeframe: Timeframe, e
       const s = await stablecoinsSupplyProvider.fetchSeries();
       return toPoints(s.map((p) => ({ time: p.time, value: p.value })));
     }
-    case "nvt":
+    case "nvt": {
+      const { fetchNvtHistory } = await import("../data/onchain/blockchainNvt");
       return toPoints(await fetchNvtHistory(since));
-    case "mvrv": {
-      // MVRV = CapMVRVCur, disponible dans Coin Metrics Community (BTC).
-      const r = await fetchCoinMetrics(symbolToAsset(symbol));
-      const serie = r?.series.CapMVRVCur;
-      return toPoints((serie?.points ?? []).map((p) => ({ time: p.time, value: p.value })));
     }
+    case "mvrv":
     case "marketcap": {
-      // Capitalisation USD (CapMrktCurUSD) — déjà dans CM_METRIQUES. BTC only en community.
+      const { fetchCoinMetrics } = await import("../data/onchain/coinmetrics");
       const r = await fetchCoinMetrics(symbolToAsset(symbol));
-      const serie = r?.series.CapMrktCurUSD;
+      const serie = r?.series[id === "mvrv" ? "CapMVRVCur" : "CapMrktCurUSD"];
       return toPoints((serie?.points ?? []).map((p) => ({ time: p.time, value: p.value })));
     }
     case "nupl":
@@ -577,11 +571,16 @@ async function rawFetch(id: AuxSeriesId, symbol: string, timeframe: Timeframe, e
       return toPoints(pts);
     }
     case "lsAccount":
-      return toPoints(await fetchLsAccountRatio(symbol));
     case "lsTopTrader":
-      return toPoints(await fetchLsTopTraderRatio(symbol));
-    case "lsTaker":
-      return toPoints(await fetchTakerRatio(symbol));
+    case "lsTaker": {
+      const ratios = await import("../data/positioning");
+      const charger = {
+        lsAccount: ratios.fetchLsAccountRatio,
+        lsTopTrader: ratios.fetchLsTopTraderRatio,
+        lsTaker: ratios.fetchTakerRatio,
+      }[id];
+      return toPoints(await charger(symbol));
+    }
     case "fearGreed":
       // Sentiment GLOBAL crypto (pas par actif) — même série pour tous les symboles.
       return toPoints(await fetchFearGreedHistory(120));

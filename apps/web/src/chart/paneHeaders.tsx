@@ -32,12 +32,13 @@
  * invisible (légende native `showName: false`). La raison vient du canal de statuts du
  * graphe (`abonnerStatutsIndicateurs`), notifié à chaque CHANGEMENT de statut.
  */
-import type { Chart } from "klinecharts";
+import type { Chart, Indicator } from "klinecharts";
 import { ActionType, DomPosition } from "klinecharts";
 import { getIndicator } from "@axiom/indicators";
 import { indicatorsStore } from "../store/indicators";
 import { indicatorMenuUiStore } from "../store/indicator-menu-ui";
-import { abonnerStatutsIndicateurs, axiomPaneId, libelleInstance, statutIndicateur, type StatutIndicateur } from "./indicators";
+import { abonnerStatutsIndicateurs, axiomName, axiomPaneId, libelleInstance, statutIndicateur, type StatutIndicateur } from "./indicators";
+import { estFluxLiquidations, LARGEUR_LEGENDE } from "./legendeValeurs";
 import { estReglable } from "./legendeReglable";
 import {
   creerBoutonFermer,
@@ -49,6 +50,7 @@ import {
   majPastille,
   adapterCiblesTactiles,
 } from "./legendeControles";
+import "./legendes.css";
 import { computeDropOrder } from "./paneOrder";
 
 interface EnTetePane {
@@ -58,6 +60,8 @@ interface EnTetePane {
   couleurIdx: number;
   /** Le ⚙ mène-t-il à un éditeur réel ? (cf. legendeReglable.ts) */
   reglable: boolean;
+  plusieursLignes: boolean;
+  defId: string;
 }
 
 /** Libellé court du badge, par état. */
@@ -117,7 +121,7 @@ export function majBadgeStatut(ligne: HTMLElement, statut: StatutIndicateur | nu
   const badge = conteneur.querySelector<HTMLSpanElement>("[data-role=statut-badge]");
   if (badge) {
     badge.textContent = vue.badge;
-    badge.className = `shrink-0 rounded px-1 text-[9px] tracking-wider ${statut ? COULEUR_STATUT[statut.etat] : ""}`;
+    badge.className = `shrink-0 rounded px-1 text-[10px] tracking-wide ${statut ? COULEUR_STATUT[statut.etat] : ""}`;
   }
   const raison = conteneur.querySelector<HTMLSpanElement>("[data-role=statut-raison]");
   if (raison) raison.textContent = vue.raison;
@@ -133,9 +137,11 @@ function panesSepares(): EnTetePane[] {
     result.push({
       instanceId: inst.instanceId,
       paneId: axiomPaneId(inst.instanceId),
+      defId: def.id,
       label: libelleInstance(def, inst.params),
       couleurIdx: inst.couleurIdx,
       reglable: estReglable(def),
+      plusieursLignes: def.outputs.filter(o => !o.masquee).length >= 3,
     });
   }
   return result;
@@ -150,7 +156,7 @@ export class PaneHeaders {
   private readonly onDataReady = (): void => this.repositionnerTout();
   private readonly desabonnerStatuts: () => void;
 
-  constructor(chart: Chart, container: HTMLElement) {
+  constructor(chart: Chart, container: HTMLElement, private readonly onClotures?: (bouton: HTMLButtonElement) => void) {
     this.chart = chart;
     this.container = container;
     this.chart.subscribeAction(ActionType.OnPaneDrag, this.onPaneDrag);
@@ -185,9 +191,32 @@ export class PaneHeaders {
         majLibelle(el, pane.label);
         majEtiquettes(el, pane.label);
       }
+      const bouton = el.querySelector<HTMLButtonElement>("[data-role=courbes]");
+      if (bouton) {
+        const label = el.querySelector<HTMLElement>("[data-role=label]");
+        if (label) label.textContent = pane.defId === "liquidationsOi" ? "Liquidations / OI" : "Liquidations USD";
+        const instance = this.chart.getIndicatorByPaneId(pane.paneId, axiomName(pane.instanceId)) as Indicator | null;
+        bouton.setAttribute("aria-pressed", String(!!instance?.calcParams?.[0]));
+      }
       majBadgeStatut(el, statutIndicateur(this.chart, pane.instanceId));
+      if (pane.plusieursLignes) this.ajusterMarge(pane, bouton?.getAttribute("aria-pressed") === "true");
     }
     this.repositionnerTout();
+  }
+
+  private ajusterMarge(pane: EnTetePane, courbes: boolean): void {
+    const dom = this.chart.getDom(pane.paneId, DomPosition.Main);
+    if (!dom) return;
+    // Le moteur applique la marge avant la mise à l’échelle. Les lignes
+    // supplémentaires du solde et du total occupent jusqu’à 64 px en tout.
+    let top = dom.clientWidth < 335 ? 85 : 35;
+    if (courbes && dom.clientWidth < 600) {
+      top = dom.clientWidth < 360 ? (pane.defId === "liquidationsOi" ? 170 : 125) : 85;
+    }
+    if (top !== Number(dom.dataset.marge ?? 35)) {
+      dom.dataset.marge = String(top);
+      this.chart.setPaneOptions({ id: pane.paneId, gap: { top } });
+    }
   }
 
   private repositionnerTout(): void {
@@ -204,7 +233,7 @@ export class PaneHeaders {
     // ne pas la chevaucher. La PASTILLE de couleur y est reprise pour relier l'en-tête à
     // sa courbe, et le ⚙ ouvre les réglages sans passer par le menu latéral.
     el.className =
-      "pointer-events-auto absolute z-10 flex items-center gap-1.5 rounded bg-surface/90 px-1.5 py-0.5 text-[10px] text-text-dim shadow-sm";
+      "legende-panneau pointer-events-auto absolute z-10 flex items-center gap-1.5 rounded bg-surface/95 px-1.5 py-0.5 text-xs text-text shadow-sm";
 
     const poignee = document.createElement("span");
     poignee.textContent = "⠿";
@@ -212,7 +241,40 @@ export class PaneHeaders {
     poignee.setAttribute("aria-hidden", "true"); // affordance visuelle de drag (souris)
     poignee.addEventListener("pointerdown", (e) => this.demarrerDrag(e, pane.instanceId));
 
+    this.ajouterBoutonCompact(el, pane);
     el.append(poignee, creerPastille(pane.couleurIdx), creerLibelle(pane.label));
+    if (estFluxLiquidations(pane.defId)) {
+      const oi = pane.defId === "liquidationsOi";
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.textContent = oi ? "Total + solde" : "Solde";
+      bouton.dataset.role = "courbes";
+      bouton.className = "rounded border border-border px-1.5 py-0.5 text-xs text-text-dim aria-pressed:bg-accent/15 aria-pressed:text-accent";
+      bouton.setAttribute("aria-label", oi ? "Total et solde des liquidations en pourcentage de l’intérêt ouvert" : "Solde des liquidations en dollars");
+      bouton.title = "Afficher ou masquer les courbes. Solde = shorts liquidés moins longs liquidés.";
+      bouton.addEventListener("click", () => {
+        const afficher = bouton.getAttribute("aria-pressed") !== "true";
+        this.chart.overrideIndicator({ name: axiomName(pane.instanceId), calcParams: [afficher] }, pane.paneId);
+        bouton.setAttribute("aria-pressed", String(afficher));
+        this.ajusterMarge(pane, afficher);
+      });
+      el.append(bouton);
+      if (this.onClotures) {
+        const clotures = document.createElement("button");
+        clotures.type = "button";
+        clotures.textContent = "Clôtures";
+        clotures.dataset.role = "clotures";
+        clotures.className = bouton.className;
+        clotures.setAttribute("aria-label", "Clôtures hors liquidation");
+        clotures.setAttribute("aria-pressed", "false");
+        clotures.title = "Shorts et longs clôturés hors liquidation sur Hyperliquid";
+        clotures.addEventListener("click", () => {
+          this.onClotures?.(clotures);
+          el.querySelector<HTMLButtonElement>('[data-role=outils][aria-expanded=true]')?.click();
+        });
+        el.append(clotures);
+      }
+    }
     if (pane.reglable) {
       el.append(
         creerBoutonReglages(pane.label, () =>
@@ -224,6 +286,28 @@ export class PaneHeaders {
       creerBoutonFermer(pane.label, () => indicatorsStore.getState().remove(pane.instanceId))
     );
     return el;
+  }
+
+  private ajouterBoutonCompact(el: HTMLDivElement, pane: EnTetePane): void {
+    // Sur une vue étroite, ne laisser qu'une cible de 44 px en regard
+    // des valeurs. L'ouverture ne modifie ni le calcul ni le tracé.
+    const bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.textContent = "⋯";
+    bouton.setAttribute("data-role", "outils");
+    bouton.setAttribute("aria-label", `Commandes de ${pane.label}`);
+    bouton.setAttribute("aria-expanded", "false");
+    bouton.addEventListener("click", () => {
+      bouton.setAttribute("aria-expanded", String(bouton.getAttribute("aria-expanded") !== "true"));
+      this.positionner(pane.paneId, el);
+    });
+    el.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || bouton.getAttribute("aria-expanded") !== "true") return;
+      event.preventDefault();
+      bouton.click();
+      bouton.focus();
+    });
+    el.append(bouton);
   }
 
   private positionner(paneId: string, el: HTMLDivElement): void {
@@ -238,7 +322,9 @@ export class PaneHeaders {
     el.style.display = "";
     const mobile = this.container.dataset.mobile === "true";
     adapterCiblesTactiles(el, mobile);
-    el.style.maxWidth = mobile ? `${Math.max(0, main.width - 8)}px` : "";
+    const courbes = el.querySelector("[data-role=courbes]");
+    el.dataset.compact = String(mobile || main.width < (courbes ? 920 : LARGEUR_LEGENDE));
+    el.style.maxWidth = `${Math.max(0, main.width - 8)}px`;
     el.style.top = `${bounding.top + 2}px`;
     // Bord droit de l'aire de tracé = `left + width` (le champ `right` de Bounding n'est PAS
     // la coordonnée du bord droit en klinecharts@9.8.12 ; cf. ChartInstance crosshair sync).

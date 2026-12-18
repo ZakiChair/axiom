@@ -20,12 +20,14 @@ import type { IndicatorDef } from "@axiom/types";
 import { indicatorsStore, formatInstanceLabel } from "../store/indicators";
 import { marketStore } from "../store/market";
 import { tfAtLeast } from "../chart/tfOrder";
+import { suffixeUnite } from "../chart/uniteParam";
 import { EnteteMenuMobile, PortailMobile, indexRoving } from "./ui";
 import { ModeAxis } from "./ModeAxis";
 import { TerminalIcon } from "./TerminalIcon";
 import "./catalogues.css";
 import "./strategies.css";
 import { InstanceParamsEditor } from "./InstanceParamsEditor";
+import { LectureIndicateur } from "./LectureIndicateur";
 import { raisonUnusableIndicateur } from "../lib/indicatorUsability";
 
 /** Defs de catégorie strategy (catalogue du menu Stratégies). PURE. */
@@ -187,55 +189,62 @@ export function StrategyMenu({ initialOpen = false, retrouver }: { initialOpen?:
               </div>
               {activesStrategie.map((inst) => {
                 const def = getIndicator(inst.defId);
-                const label = def ? formatInstanceLabel(def, inst.params) : inst.defId;
+                // La liste brute des paramètres d’AXIS S/R occupait jusqu’à
+                // huit lignes sur téléphone. Les réglages restent nommés dans l’éditeur.
+                const axis = inst.defId === "stratAxis" || inst.defId === "stratAxisSr";
+                const label = axis && def
+                  ? def.name + suffixeUnite(inst.params)
+                  : def ? formatInstanceLabel(def, inst.params) : inst.defId;
                 const isEditing = editingId === inst.instanceId;
                 return (
                   <div key={inst.instanceId} className="strategie-active">
-                    <div className="flex items-center gap-1 px-2 py-1.5 text-sm text-neutral-200">
-                      <span className="flex-1 truncate" title={label}>{inst.defId === "stratAxis" ? "AXIS" : label}</span>
-                      {def && inst.defId !== "stratAxis" && (
-                        <span className="text-[10px] uppercase text-neutral-500">
-                          {def.pane === "overlay" ? "prix" : "volet"}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        title="Dupliquer"
-                        aria-label="Dupliquer"
-                        onClick={() => duplicate(inst.instanceId)}
-                        className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-100"
-                      >
-                        ⧉
-                      </button>
-                      {def && def.inputs.length > 0 && (
+                    <LectureIndicateur def={def} actif={label}>
+                      <div className="flex min-w-0 items-center gap-1 px-2 py-1.5 text-sm text-neutral-200">
+                        <span className="strategie-nom min-w-0 flex-1">{label}</span>
+                        {def && !axis && (
+                          <span className="text-[10px] uppercase text-neutral-500">
+                            {def.pane === "overlay" ? "prix" : "volet"}
+                          </span>
+                        )}
                         <button
                           type="button"
-                          title="Éditer les paramètres"
-                          aria-label="Éditer les paramètres"
-                          aria-expanded={isEditing}
-                          onClick={() =>
-                            setEditingId((cur) => (cur === inst.instanceId ? null : inst.instanceId))
-                          }
-                          className={`rounded px-1 hover:bg-neutral-700 hover:text-neutral-100 ${
-                            isEditing ? "text-accent" : "text-neutral-400"
-                          }`}
+                          title="Dupliquer"
+                          aria-label="Dupliquer"
+                          onClick={() => duplicate(inst.instanceId)}
+                          className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-100"
                         >
-                          <TerminalIcon name="settings" size={16} />
+                          ⧉
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        title="Retirer"
-                        aria-label="Retirer"
-                        onClick={() => {
-                          if (editingId === inst.instanceId) setEditingId(null);
-                          remove(inst.instanceId);
-                        }}
-                        className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-down"
-                      >
-                        ✕
-                      </button>
-                    </div>
+                        {def && def.inputs.length > 0 && (
+                          <button
+                            type="button"
+                            title="Éditer les paramètres"
+                            aria-label="Éditer les paramètres"
+                            aria-expanded={isEditing}
+                            onClick={() =>
+                              setEditingId((cur) => (cur === inst.instanceId ? null : inst.instanceId))
+                            }
+                            className={`rounded px-1 hover:bg-neutral-700 hover:text-neutral-100 ${
+                              isEditing ? "text-accent" : "text-neutral-400"
+                            }`}
+                          >
+                            <TerminalIcon name="settings" size={16} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          title="Retirer"
+                          aria-label="Retirer"
+                          onClick={() => {
+                            if (editingId === inst.instanceId) setEditingId(null);
+                            remove(inst.instanceId);
+                          }}
+                          className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-down"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </LectureIndicateur>
                     {inst.defId === "stratAxis" && (
                       <ModeAxis instance={inst} modifier={params => updateParams(inst.instanceId, params)} fermer={() => { setOpen(false); retrouver?.(); }} />
                     )}
@@ -273,60 +282,54 @@ export function StrategyMenu({ initialOpen = false, retrouver }: { initialOpen?:
               // Grisage par TF minimal : stratégie non pertinente en dessous de son
               // `minTimeframe` (ex. prime spot-perp sous 15m).
               const disabledTf = def.minTimeframe !== undefined && !tfAtLeast(timeframe, def.minTimeframe);
-              const disabled = raisonUnusable !== null || disabledTf;
+              const raison = raisonUnusable ?? (disabledTf ? `Nécessite ≥ ${def.minTimeframe}` : null);
+              const disabled = raison !== null;
               return (
-                <button
-                  key={def.id}
-                  type="button"
-                  data-item-strategie=""
-                  title={raisonUnusable ?? (disabledTf ? `Nécessite ≥ ${def.minTimeframe}` : "Ajouter une instance")}
-                  disabled={disabled}
-                  onClick={() => {
-                    if (disabled) return;
-                    add(def.id);
-                    // L'instance ajoutée précède le catalogue et peut se trouver hors champ.
-                    requestAnimationFrame(() => {
-                      const dernier = panneauRef.current?.querySelector(".strategie-active:last-child");
-                      dernier?.scrollIntoView({ block: "nearest" });
-                    });
-                  }}
-                  className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
-                    disabled
-                      ? "cursor-not-allowed text-neutral-600"
-                      : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
-                  }`}
-                >
-                  <span aria-hidden="true" className="text-accent">+</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{def.name}</span>
-                    {def.id === "stratAxis" && <small>Six indicateurs · classique, sur repli ou 3 clôtures</small>}
-                    {def.id === "stratAxisSr" && <small>Supports, résistances et réactions du prix</small>}
-                  </span>
-                  {raisonUnusable !== null && (
-                    <span className="shrink-0 rounded bg-down/15 px-1 text-[9px] tracking-wider text-down">
-                      Indisponible
+                <LectureIndicateur key={def.id} def={def} raison={raison}>
+                  <button
+                    type="button"
+                    data-item-strategie=""
+                    title={raison ?? "Ajouter une instance"}
+                    disabled={disabled}
+                    onClick={() => {
+                      if (disabled) return;
+                      add(def.id);
+                      // L'instance ajoutée précède le catalogue et peut se trouver hors champ.
+                      requestAnimationFrame(() => {
+                        const dernier = panneauRef.current?.querySelector(".strategie-active:last-child");
+                        dernier?.scrollIntoView({ block: "nearest" });
+                      });
+                    }}
+                    className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
+                      disabled
+                        ? "cursor-not-allowed text-neutral-600"
+                        : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
+                    }`}
+                  >
+                    <span aria-hidden="true" className="text-accent">+</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block">{def.name}</span>
+                      {def.id === "stratAxis" && <small>Six indicateurs · classique, sur repli ou 3 clôtures</small>}
+                      {def.id === "stratAxisSr" && <small>Supports, résistances et réactions du prix</small>}
                     </span>
-                  )}
-                  {/* Statut de validation HORS du `truncate` : dans le nom, il était la
-                      première chose coupée par un panneau de 288 px — alors que c'est
-                      l'information la plus importante du catalogue. */}
-                  {def.validation === "non-valide" && (
-                    <span
-                      title="Mesurée par la campagne de rejeu puis recalée : le résultat dépend d'hypothèses d'exécution non tenues en réel."
-                      className="shrink-0 rounded bg-down/15 px-1 text-[9px] uppercase tracking-wider text-down"
-                    >
-                      non validé
+                    {def.validation === "non-valide" && (
+                      <span
+                        title="Mesurée par la campagne de rejeu puis recalée : le résultat dépend d'hypothèses d'exécution non tenues en réel."
+                        className="shrink-0 rounded bg-down/15 px-1 text-[9px] uppercase tracking-wider text-down"
+                      >
+                        non validé
+                      </span>
+                    )}
+                    {count > 0 && (
+                      <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">
+                        {count}
+                      </span>
+                    )}
+                    <span className="text-[10px] uppercase text-neutral-500">
+                      {def.pane === "overlay" ? "prix" : "volet"}
                     </span>
-                  )}
-                  {count > 0 && (
-                    <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">
-                      {count}
-                    </span>
-                  )}
-                  <span className="text-[10px] uppercase text-neutral-500">
-                    {def.pane === "overlay" ? "prix" : "volet"}
-                  </span>
-                </button>
+                  </button>
+                </LectureIndicateur>
               );
                 })}
               </div>

@@ -24,6 +24,7 @@ import { ActionType, DomPosition } from "klinecharts";
 import { getIndicator } from "@axiom/indicators";
 import { indicatorsStore, type ActiveIndicator } from "../store/indicators";
 import { indicatorMenuUiStore } from "../store/indicator-menu-ui";
+import { LARGEUR_LEGENDE } from "./legendeValeurs";
 import { estReglable } from "./legendeReglable";
 import {
   creerBoutonFermer,
@@ -74,6 +75,8 @@ export class OverlayLegend {
   private readonly panel: HTMLDivElement;
   private readonly toggle: HTMLButtonElement;
   private expanded = false;
+  private margeHaute = 0.2;
+  private margeDroite = 4;
   private readonly onPaneDrag = (): void => this.repositionnerTout();
   private readonly onDataReady = (): void => this.repositionnerTout();
   private readonly desabonnerStatuts: () => void;
@@ -131,13 +134,42 @@ export class OverlayLegend {
       }
       majBadgeStatut(el, statutIndicateur(this.chart, entry.instanceId));
     }
+    // L'en-tête et les valeurs occupent plusieurs rangées sur téléphone.
+    // Dimensionner la réserve à la sélection / au resize, pas à chaque tick.
+    const main = this.chart.getSize(CANDLE_PANE_ID, DomPosition.Main);
+    if (main && main.height > 0) {
+      const etroit = main.width < LARGEUR_LEGENDE;
+      const sorties = indicatorsStore.getState().indicators.flatMap((i) => {
+        const d = getIndicator(i.defId);
+        return !i.masque && d?.pane === "overlay" && d.category !== "strategy"
+          ? [d.outputs.filter(o => !o.masquee).length] : [];
+      });
+      const parLigne = main.width < 300 ? 2 : etroit ? 3 : 6;
+      const lignes = sorties.reduce((n, k) => n + Math.ceil(k / parLigne), 0);
+      const hauteur = lignes ? (etroit ? 64 : 56) + 16 * lignes : 0;
+      // Le « gap » du moteur s'applique avant les marges du graphique
+      // et s'exprime en pixels à partir de 1. Les 12 EMA du GMMA peuvent
+      // demander six lignes. Conserver au moins 42 % pour le tracé.
+      const fraction = Math.min(lignes > 3 ? 0.58 : 0.38, hauteur / main.height);
+      const ratio = Math.max(0.2, 1.1 * fraction / (1 - fraction));
+      const top = ratio < 1 ? ratio : ratio * main.height;
+      if (top !== this.margeHaute) {
+        this.margeHaute = top;
+        this.chart.setPaneOptions({ id: CANDLE_PANE_ID, gap: { top } });
+      }
+      const droite = !etroit && entries.length > 1 && sorties.length ? 220 : 4;
+      if (droite !== this.margeDroite) {
+        this.margeDroite = droite;
+        this.chart.setStyles({ candle: { tooltip: { offsetRight: droite } } });
+      }
+    }
     this.repositionnerTout();
   }
 
   private creerElement(entry: EntreeLegende): HTMLDivElement {
     const el = document.createElement("div");
     el.className =
-      "pointer-events-auto absolute z-10 flex items-center gap-1.5 rounded bg-surface/90 px-1.5 py-0.5 text-[10px] text-text-dim shadow-sm";
+      "pointer-events-auto absolute z-10 flex items-center gap-1.5 rounded bg-surface/95 px-1.5 py-0.5 text-xs text-text shadow-sm";
 
     el.append(creerPastille(entry.couleurIdx), creerLibelle(entry.label));
     if (entry.reglable) {
@@ -155,17 +187,20 @@ export class OverlayLegend {
 
   private repositionnerTout(): void {
     const main = this.chart.getSize(CANDLE_PANE_ID, DomPosition.Main);
-    const mobile = this.container.dataset.mobile === "true";
+    const mobile = this.container.dataset.mobile === "true" || (main?.width ?? 0) < LARGEUR_LEGENDE;
     const entries = overlayIndicators(indicatorsStore.getState().indicators);
     this.toggle.style.display = mobile && main && entries.length > 0 ? "" : "none";
     this.toggle.textContent = `Indicateurs (${entries.length}) ${this.expanded ? "▾" : "▴"}`;
     this.toggle.setAttribute("aria-expanded", String(this.expanded));
     this.toggle.style.left = "4px";
-    this.toggle.style.bottom = "32px";
+    // Quand les oscillateurs occupent le bas du graphe, laisser leurs
+    // courbes libres et garder l'accès aux calques sur le panneau du prix.
+    const bas = mobile && main ? Math.max(32, this.container.clientHeight - main.height - main.top + 4) : 32;
+    this.toggle.style.bottom = `${bas}px`;
     // Au téléphone le panneau déplié passe devant l'encart O/H/L/C (z-index 29, `candleReadout.ts`),
     // qui ne capte pas les touchers : ce qu'on voit est ce qu'on touche.
     this.panel.style.cssText = mobile
-      ? `position:absolute;z-index:30;left:4px;bottom:80px;width:${Math.max(0, (main?.width ?? 0) - 8)}px;max-height:45%;overflow-y:auto;overscroll-behavior:contain;display:${this.expanded ? "flex" : "none"};flex-direction:column;gap:2px;pointer-events:auto;`
+      ? `position:absolute;z-index:30;left:4px;bottom:${bas + 48}px;width:${Math.max(0, (main?.width ?? 0) - 8)}px;max-height:min(45%,${Math.max(60, (main?.height ?? 0) - 100)}px);overflow-y:auto;overscroll-behavior:contain;display:${this.expanded ? "flex" : "none"};flex-direction:column;gap:2px;pointer-events:auto;`
       : "display:contents";
     if (!main) {
       for (const el of this.els.values()) el.style.display = "none";

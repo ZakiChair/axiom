@@ -35,6 +35,11 @@ describe("formatUsdExact", () => {
 });
 
 describe("formatStrike", () => {
+  it("garde distincts les prix d’exercice voisins sur BTC et ETH", () => {
+    expect(formatStrike(3425)).toBe("3.425K");
+    expect(formatStrike(3430)).toBe("3.43K");
+    expect(formatStrike(99500)).toBe("99.5K");
+  });
   it("n'arrondit plus les petits strikes fractionnaires (44,5 ≠ 45, VIX 12,5)", () => {
     expect(formatStrike(44.5)).toBe("44.5");
     expect(formatStrike(45)).toBe("45");

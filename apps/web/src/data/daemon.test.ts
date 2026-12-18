@@ -305,7 +305,7 @@ describe("liquidations (client daemon)", () => {
     ];
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(healthLiq))
-      .mockResolvedValueOnce(jsonResponse({ symbole: "BTCUSDT", liquidations: lignes }));
+      .mockResolvedValueOnce(jsonResponse({ symbole: "BTCUSDT", bybitPosition: true, liquidations: lignes }));
     vi.stubGlobal("fetch", fetchMock);
 
     expect(await liquidationsGet("BTCUSDT", { depuis: 500, limite: 10 })).toEqual(lignes);
@@ -315,6 +315,58 @@ describe("liquidations (client daemon)", () => {
     expect(urlGet).toContain("/liquidations/BTCUSDT");
     expect(urlGet).toContain("depuis=500");
     expect(urlGet).toContain("limite=10");
+  });
+
+  it("annuler pendant la sonde ne démarre pas de GET obsolète et conserve la sonde pour le symbole suivant", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ ...HEALTH_COMPLET, capabilities: ["liquidations"] }))
+      .mockResolvedValueOnce(jsonResponse({ liquidations: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const ancienne = new AbortController();
+    const enCours = liquidationsGet("BTCUSDT", { signal: ancienne.signal });
+    ancienne.abort();
+    expect(await enCours).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const nouvelle = new AbortController();
+    expect(await liquidationsGet("ETHUSDT", { signal: nouvelle.signal })).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("/liquidations/ETHUSDT");
+    expect(fetchMock.mock.calls[1]?.[1].signal).toBe(nouvelle.signal);
+  });
+
+  it("lit et écrit le tableau v1 en inversant uniquement Bybit, sans modifier le lot", async () => {
+    const btc = { t: 1, venue: "bybit", side: "short" as const, price: 42, qty: 2, usd: 84 };
+    const lot = [btc, { ...btc, t: 2, side: "long" as const }, { ...btc, venue: "okx" }];
+    const attendu = structuredClone(lot);
+    const ancien = [{ ...btc, side: "long" }, { ...btc, t: 2 }, { ...btc, venue: "okx" }];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ ...HEALTH_COMPLET, capabilities: ["liquidations"] }))
+      .mockResolvedValueOnce(jsonResponse({ liquidations: ancien }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await liquidationsPush("BTCUSDT", lot)).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual(ancien);
+    expect(lot).toEqual(attendu);
+    expect(await liquidationsGet("BTCUSDT")).toEqual(attendu);
+    expect(await liquidationsPush("BTCUSDT", lot)).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[3]?.[1].body)).toEqual(ancien);
+    expect(lot).toEqual(attendu);
+  });
+
+  it("conserve les côtés dans l’enveloppe Bybit si le daemon l’annonce", async () => {
+    const lot = [{ t: 1, venue: "bybit", side: "short" as const, price: 42, qty: 2, usd: 84 }];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ ...HEALTH_COMPLET, capabilities: ["liquidations"] }))
+      .mockResolvedValueOnce(jsonResponse({ bybitPosition: true, liquidations: lot }))
+      .mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await liquidationsGet("BTCUSDT")).toEqual(lot);
+    expect(await liquidationsPush("BTCUSDT", lot)).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[2]?.[1].body)).toEqual({ bybitPosition: true, liquidations: lot });
+    const okx = [{ ...lot[0]!, venue: "okx" }];
+    expect(await liquidationsPush("BTCUSDT", okx)).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[3]?.[1].body)).toEqual(okx);
   });
 
   it("GET : renvoie null si le daemon est absent (sonde échoue)", async () => {
@@ -394,6 +446,16 @@ describe("détection daemon sur Vercel", () => {
     vi.unstubAllGlobals();
   });
 
+  it("ne tente aucun POST de liquidations vers le domaine Vercel", async () => {
+    vi.resetModules();
+    vi.doMock("../lib/deployment", () => ({ IS_VERCEL: true }));
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { liquidationsPush } = await import("./daemon");
+    expect(await liquidationsPush("BTCUSDT", [{ t: 1, venue: "bybit", side: "long", price: 42, qty: 2, usd: 84 }])).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("renvoie false sans lancer de sonde /health", async () => {
     vi.resetModules();
     vi.doMock("../lib/deployment", () => ({ IS_VERCEL: true }));
@@ -427,6 +489,14 @@ describe("santé des collecteurs de fond (liquidations)", () => {
     expect(parseSanteCollecteurs({ ok: true })).toBeNull();
     expect(parseSanteCollecteurs(null)).toBeNull();
     expect(parseSanteCollecteurs({ collecteurs: { liquidations: { demarreTs: "x" } } })).toBeNull();
+  });
+
+  it("ne signale pas de panne si les liquidations Binance ne sont pas activées", () => {
+    const sante = parseSanteCollecteurs({ collecteurs: { liquidations: {
+      demarreTs: 1, binance: { actif: false, partiel: true, dernierMessageTs: 0, derniereErreur: null },
+    } } });
+    expect(sante?.venues.binance?.actif).toBe(false);
+    expect(venuesMuettes(sante, 2 * SEUIL_COLLECTEUR_MUET_MS)).toEqual([]);
   });
 
   it("venuesMuettes : au-delà du seuil, bornée au démarrage du daemon", () => {

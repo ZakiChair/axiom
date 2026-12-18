@@ -121,7 +121,7 @@ export const supertrend: IndicatorDef = {
   ],
   outputs: [
     { key: "line", name: "SuperTrend", style: "line" },
-    { key: "direction", name: "Direction", style: "line" },
+    { key: "direction", name: "Direction", style: "line", masquee: true },
   ],
   calc(candles, params) {
     const period = Number(params.period ?? 10);

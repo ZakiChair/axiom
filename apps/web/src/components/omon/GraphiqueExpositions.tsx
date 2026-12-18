@@ -23,7 +23,7 @@ function echelleY(valeurs: (number | null)[], haut: number, bas: number) {
 function AxesMontants({ ticks, y, gauche, droite }: { ticks: number[]; y: (v: number) => number; gauche: number; droite: number }) {
   return <>{ticks.map((v) => <g key={v}>
     <line x1={gauche} x2={droite} y1={y(v)} y2={y(v)} stroke={v === 0 ? "var(--text-dim)" : "var(--border)"} strokeWidth={v === 0 ? 1.2 : 1} />
-    <text x={gauche - 7} y={y(v) + 3} fill="var(--text-dim)" fontSize="10" textAnchor="end">{v === 0 ? "0" : signe(v)}</text>
+    <text x={gauche - 7} y={y(v) + 3} fill="var(--text-dim)" fontSize="11" textAnchor="end">{v === 0 ? "0" : signe(v)}</text>
   </g>)}</>;
 }
 
@@ -51,7 +51,7 @@ export function GraphiqueExpositions({ carte, spot, metrique, convertirStrike }:
   const choisi = points.find((p) => p.strike === survolStrike) ?? points[indice];
   const indiceEcheance = Math.max(0, echeances.findIndex((e) => e.expiryMs === echeance));
   const choisie = echeances.find((e) => e.expiryMs === survolEcheance) ?? echeances[indiceEcheance];
-  const gauche = 66; const droite = largeur - 14; const haut = 25; const bas = 243;
+  const gauche = 73; const droite = largeur - 12; const haut = 21; const bas = 194;
   // Une demi-largeur de barre aux extrémités protège les axes, sans changer le cadrage en prix.
   const x = (prix: number) => domainePrix ? gauche + 14 + (prix - domainePrix.min) / (domainePrix.max - domainePrix.min) * (droite - gauche - 28) : gauche;
   const { y, ticks } = echelleY(points.map((p) => p[metrique]), haut, bas);
@@ -73,12 +73,12 @@ export function GraphiqueExpositions({ carte, spot, metrique, convertirStrike }:
 
   return <section ref={ref} aria-label="Graphiques des expositions" className="min-w-0">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <span className="text-[11px] font-medium">Exposition nette par strike</span>
+      <span className="text-[11px] font-medium">Exposition par prix d’exercice</span>
       <Segmente options={[{ id: "proche", label: "Autour du spot ±30 %" }, { id: "tous", label: "Tous les strikes" }] as const} actif={cadrage} onChange={(v) => { setCadrage(v); setSurvolStrike(null); }} />
     </div>
     <div className="flex flex-wrap justify-between gap-1 text-[10px] text-text-dim"><span>{unite}</span><span>{donnees.nbStrikesAffiches} strikes affichés sur {donnees.nbStrikesTotal}</span></div>
     {points.length && domainePrix ? <>
-      <svg role="img" aria-label={`${metrique.toUpperCase()} net par strike`} viewBox={`0 0 ${largeur} 280`} className="h-[280px] w-full cursor-crosshair"
+      <svg role="img" aria-label={`${metrique.toUpperCase()} net par strike`} viewBox={`0 0 ${largeur} 221`} className="h-[221px] w-full cursor-crosshair"
         onPointerDown={(e) => setSurvolStrike(pointeStrike(e))} onPointerMove={(e) => setSurvolStrike(pointeStrike(e))} onPointerLeave={(e) => { if (e.pointerType !== "touch") setSurvolStrike(null); }} onClick={(e) => setStrike(pointeStrike(e))}>
         <rect x={gauche} y={haut} width={droite - gauche} height={y(0) - haut} fill={`rgba(${BLEU_EXPOSITION}, .045)`} />
         <rect x={gauche} y={y(0)} width={droite - gauche} height={bas - y(0)} fill={`rgba(${ORANGE_EXPOSITION}, .045)`} />
@@ -89,12 +89,12 @@ export function GraphiqueExpositions({ carte, spot, metrique, convertirStrike }:
         </g>)}
         {Number.isFinite(spot) && spot >= domainePrix.min && spot <= domainePrix.max && <g pointerEvents="none">
           <line x1={x(spot)} x2={x(spot)} y1={haut} y2={bas} stroke="var(--text)" strokeDasharray="4 3" />
-          <text x={Math.max(gauche + 4, Math.min(droite - 4, x(spot)))} y="13" textAnchor={x(spot) > droite - 70 ? "end" : x(spot) < gauche + 70 ? "start" : "middle"} fill="var(--text)" fontSize="10">Spot {formatUsdExact(spot)}</text>
+          <text x={Math.max(gauche + 4, Math.min(droite - 4, x(spot)))} y="13" textAnchor={x(spot) > droite - 70 ? "end" : x(spot) < gauche + 70 ? "start" : "middle"} fill="var(--text)" fontSize="11">Spot {formatUsdExact(spot)}</text>
         </g>}
         {choisi && <line x1={x(choisi.strike)} x2={x(choisi.strike)} y1={haut} y2={bas} stroke="var(--text)" strokeOpacity=".5" pointerEvents="none" />}
         {[0, .5, 1].map((part) => {
           const prix = domainePrix.min + part * (domainePrix.max - domainePrix.min);
-          return <text key={part} x={x(prix)} y="265" textAnchor={part === 0 ? "start" : part === 1 ? "end" : "middle"} fill="var(--text-dim)" fontSize="10">{formatUsdExact(prix)}</text>;
+          return <text key={part} x={x(prix)} y="214" textAnchor={part === 0 ? "start" : part === 1 ? "end" : "middle"} fill="var(--text-dim)" fontSize="11">{formatUsdExact(prix)}</text>;
         })}
       </svg>
       <input type="range" min="0" max={points.length - 1} value={indice} onChange={(e) => { setStrike(points[Number(e.target.value)]!.strike); setSurvolStrike(null); }} aria-label="Strike sélectionné" aria-valuetext={formatUsdExact(points[indice]?.strike)} className="w-full accent-text" />
@@ -103,7 +103,7 @@ export function GraphiqueExpositions({ carte, spot, metrique, convertirStrike }:
         <span>GEX <strong>{signe(choisi.gex)}</strong> /1 %</span><span>DEX <strong>{signe(choisi.dex)}</strong></span>
       </section>}
     </> : <p className="py-20 text-center text-[11px] text-text-dim">{donnees.nbStrikesTotal ? "Aucun strike calculable dans cette plage. Choisissez Tous les strikes." : "Aucune exposition calculable sur cette portée."}</p>}
-    <p className="mt-2 text-[10px] text-text-dim">Net dans la plage affichée : {signe(donnees.netVisible[metrique])}{metrique === "gex" ? " /1 %" : ""}. Les chiffres en tête et les échéances couvrent toute la portée.</p>
+    <p className="mt-2 text-[10px] text-text-dim">Net dans la plage affichée {signe(donnees.netVisible[metrique])}{metrique === "gex" ? " /1 %" : ""}. Les chiffres en tête et les échéances couvrent toute la portée.</p>
 
     <section aria-label="Exposition par échéance" className="mt-4 border-t border-border pt-3">
       <div className="flex flex-wrap justify-between gap-1 text-[10px]"><span className="font-medium text-text">Exposition par échéance</span><span className="text-text-dim">{unite} · dates catégorielles UTC</span></div>
@@ -115,7 +115,7 @@ export function GraphiqueExpositions({ carte, spot, metrique, convertirStrike }:
             {e[metrique] === null ? <text x={xEcheance(i)} y={yEcheance(0) - 5} fill="var(--text-dim)" fontSize="12" textAnchor="middle">—</text>
               : e[metrique] === 0 ? <circle cx={xEcheance(i)} cy={yEcheance(0)} r="2.5" fill="var(--text-dim)" />
               : <rect x={xEcheance(i) - Math.min(38, pas * .65) / 2} y={Math.min(yEcheance(0), yEcheance(e[metrique]!))} width={Math.min(38, pas * .65)} height={Math.abs(yEcheance(e[metrique]!) - yEcheance(0))} fill={couleur(e[metrique]!)} fillOpacity={choisie?.expiryMs === e.expiryMs ? 1 : .8} />}
-            {(i % Math.max(1, Math.ceil(echeances.length / Math.max(1, (droite - gauche) / 72))) === 0) && <text x={xEcheance(i)} y="141" textAnchor="middle" fill="var(--text-dim)" fontSize="10">{dateExposition(e.expiryMs).replace(/ \d{2}$/, "")}</text>}
+            {(i % Math.max(1, Math.ceil(echeances.length / Math.max(1, (droite - gauche) / 72))) === 0) && <text x={xEcheance(i)} y="141" textAnchor="middle" fill="var(--text-dim)" fontSize="11">{dateExposition(e.expiryMs).replace(/ \d{2}$/, "")}</text>}
             <title>{`${dateExposition(e.expiryMs)} UTC · GEX ${signe(e.gex)} /1 % · DEX ${signe(e.dex)}`}</title>
           </g>)}
         </svg>
@@ -123,6 +123,6 @@ export function GraphiqueExpositions({ carte, spot, metrique, convertirStrike }:
         {choisie && <section aria-label="Détail de l’échéance" className="flex flex-wrap justify-between gap-2 text-[11px] tabular-nums"><span>{dateExposition(choisie.expiryMs)} UTC</span><span>GEX {signe(choisie.gex)} /1 %</span><span>DEX {signe(choisie.dex)}</span></section>}
       </> : <p className="py-10 text-center text-[11px] text-text-dim">Aucune exposition calculable par échéance.</p>}
     </section>
-    <p className="mt-3 text-[10px] leading-relaxed text-text-dim">Bleu positif, ambre négatif ; point sur zéro : net nul, — : donnée absente. Survolez ou sélectionnez un strike, puis utilisez les curseurs au clavier. Des positions opposées peuvent se compenser.</p>
+    <p className="mt-3 text-[10px] leading-relaxed text-text-dim">Les barres bleues indiquent un montant positif et les barres ambre un montant négatif. Un point sur zéro indique un net nul et un tiret une donnée absente. Sélectionnez un prix ou déplacez le curseur au clavier.</p>
   </section>;
 }

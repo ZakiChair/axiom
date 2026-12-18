@@ -174,10 +174,10 @@
   /* Couleurs de série (courbes multi-séries non sémantiques). */
   --serie-1: #7c7bff;
   --serie-2: #33ab00;
-  --serie-3: #b10074;
-  --serie-4: #895709;
+  --serie-3: #e605aa;
+  --serie-4: #917d0f;
   --serie-5: #11a1b4;
-  --serie-6: #8004df;
+  --serie-6: #b43cff;
 
   /* Mono « terminal financier » + lignes de balayage ambrées + halo bas + vignette. */
   --font-display: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -202,10 +202,10 @@
   --crosshair-rgb: 255 176 0;
   --serie-1-rgb: 124 123 255;
   --serie-2-rgb: 51 171 0;
-  --serie-3-rgb: 177 0 116;
-  --serie-4-rgb: 137 87 9;
+  --serie-3-rgb: 230 5 170;
+  --serie-4-rgb: 145 125 15;
   --serie-5-rgb: 17 161 180;
-  --serie-6-rgb: 128 4 223;
+  --serie-6-rgb: 180 60 255;
   --n-100-rgb: 255 208 96;
   --n-200-rgb: 255 176 0;
   --n-300-rgb: 217 158 0;
@@ -263,10 +263,10 @@
   --ring: #00ff41;
 
   /* Couleurs de série (courbes multi-séries non sémantiques). */
-  --serie-1: #ba022f;
-  --serie-2: #3436fe;
+  --serie-1: #e63c55;
+  --serie-2: #4173ff;
   --serie-3: #1299de;
-  --serie-4: #9a00b5;
+  --serie-4: #b950d2;
   --serie-5: #d0750a;
   --serie-6: #fa04a6;
 
@@ -291,10 +291,10 @@
   --accent-ink-rgb: 0 20 10;
   --grid-rgb: 5 58 18;
   --crosshair-rgb: 0 255 65;
-  --serie-1-rgb: 186 2 47;
-  --serie-2-rgb: 52 54 254;
+  --serie-1-rgb: 230 60 85;
+  --serie-2-rgb: 65 115 255;
   --serie-3-rgb: 18 153 222;
-  --serie-4-rgb: 154 0 181;
+  --serie-4-rgb: 185 80 210;
   --serie-5-rgb: 208 117 10;
   --serie-6-rgb: 250 4 166;
   --n-100-rgb: 170 255 192;
@@ -359,11 +359,11 @@
 
   /* Couleurs de série (courbes multi-séries non sémantiques). */
   --serie-1: #7500ba;
-  --serie-2: #d9a514;
-  --serie-3: #c691fe;
-  --serie-4: #2b7bfe;
+  --serie-2: #692d00;
+  --serie-3: #7855aa;
+  --serie-4: #005fd2;
   --serie-5: #0c12f7;
-  --serie-6: #d509ce;
+  --serie-6: #af0ab9;
 
   /* Police arrondie + bulles pastel + dégradé tendre. */
   --font-display: "Baloo 2", "Comic Sans MS", "Chalkboard SE", "Comic Neue", ui-rounded, "Segoe UI", system-ui, sans-serif;
@@ -388,11 +388,11 @@
   --grid-rgb: 243 214 230;
   --crosshair-rgb: 192 38 211;
   --serie-1-rgb: 117 0 186;
-  --serie-2-rgb: 217 165 20;
-  --serie-3-rgb: 198 145 254;
-  --serie-4-rgb: 43 123 254;
+  --serie-2-rgb: 105 45 0;
+  --serie-3-rgb: 120 85 170;
+  --serie-4-rgb: 0 95 210;
   --serie-5-rgb: 12 18 247;
-  --serie-6-rgb: 213 9 206;
+  --serie-6-rgb: 175 10 185;
   --n-100-rgb: 69 32 106;
   --n-200-rgb: 91 42 134;
   --n-300-rgb: 109 40 168;
@@ -450,12 +450,12 @@
   --ring: #67e8f9;
 
   /* Couleurs de série (courbes multi-séries non sémantiques). */
-  --serie-1: #b17000;
-  --serie-2: #3436fe;
-  --serie-3: #9a00b5;
+  --serie-1: #b9730a;
+  --serie-2: #1487dc;
+  --serie-3: #8c7da5;
   --serie-4: #9172fe;
-  --serie-5: #ba0d01;
-  --serie-6: #118568;
+  --serie-5: #fa9141;
+  --serie-6: #1e9673;
 
   /* Sans moderne + voile d'aurore (cyan/violet/magenta) en mouvement lent. */
   --font-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -479,12 +479,12 @@
   --accent-ink-rgb: 5 8 20;
   --grid-rgb: 24 34 77;
   --crosshair-rgb: 34 211 238;
-  --serie-1-rgb: 177 112 0;
-  --serie-2-rgb: 52 54 254;
-  --serie-3-rgb: 154 0 181;
+  --serie-1-rgb: 185 115 10;
+  --serie-2-rgb: 20 135 220;
+  --serie-3-rgb: 140 125 165;
   --serie-4-rgb: 145 114 254;
-  --serie-5-rgb: 186 13 1;
-  --serie-6-rgb: 17 133 104;
+  --serie-5-rgb: 250 145 65;
+  --serie-6-rgb: 30 150 115;
   --n-100-rgb: 230 236 255;
   --n-200-rgb: 199 210 254;
   --n-300-rgb: 170 180 224;

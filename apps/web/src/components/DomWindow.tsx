@@ -45,9 +45,19 @@ import {
 import { EnTeteFenetre, Onglets, Vide } from "./ui";
 import { PanneauStabiliteCarnet } from "./dom/DepthStabilityPanel";
 
+/** Corps de lecture du carnet, plus grand que les graduations d'axes. */
+const POLICE_DOM = POLICE_CANVAS.replace(/^\d+px/, "12px");
+const POLICE_DOM_MONO = POLICE_CANVAS_MONO.replace(/^\d+px/, "12px");
+
+const LECTURE_CARNET = {
+  ladder: "Prix · quantité",
+  depth: "Quantités cumulées par prix",
+  tape: "Heure · prix · quantité",
+};
+
 /** Nombre MAX de niveaux affichés de chaque côté du mid (LADDER, fenêtre haute). */
 const LADDER_ROWS = 20;
-/** Hauteur de ligne plancher du ladder (px) : au-dessus de la police 11px pour
+/** Hauteur de ligne plancher du ladder (px) : au-dessus de la police 12px pour
  *  éviter le télescopage des prix/tailles sur fenêtre courte (audit #8). */
 const ROW_H_MIN = 13;
 /** Un niveau est un « mur » si sa taille dépasse ce facteur × la médiane visible. */
@@ -61,9 +71,9 @@ const TAPE_ROW_H = 16;
 /** Cadence de peinture max (~15 fps) : throttle du rAF. */
 const MIN_FRAME_MS = 66;
 /** Hauteur réservée au bandeau de coût (LADDER/DEPTH). */
-const COUT_H = 92;
+const COUT_H = 118;
 /** Mesures dynamiques + paramètres lisibles, également quand le coût est masqué. */
-const MICRO_H = 146;
+const MICRO_H = 166;
 /** Échantillons de la sparkline de déséquilibre (1 / s, 60 s). */
 const SPARK_N = 60;
 
@@ -192,7 +202,7 @@ function niveauxDepuisMap(map: Map<number, number>): Niveau[] {
 function placeholder(ctx: CanvasRenderingContext2D, w: number, h: number, tk: Tokens, txt: string): void {
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = rgbCss(tk.textDim);
-  ctx.font = POLICE_CANVAS;
+  ctx.font = POLICE_DOM;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(txt, w / 2, h / 2);
@@ -230,7 +240,7 @@ function dessinerLadder(ctx: CanvasRenderingContext2D, w: number, h: number, liv
   const barX = priceW;
   const barW = Math.max(0, w - priceW - 8);
 
-  ctx.font = POLICE_CANVAS_MONO;
+  ctx.font = POLICE_DOM_MONO;
   ctx.textBaseline = "middle";
 
   rows.forEach((r, i) => {
@@ -268,9 +278,12 @@ function dessinerLadder(ctx: CanvasRenderingContext2D, w: number, h: number, liv
   ctx.stroke();
 
   const spread = best.bestAsk - best.bestBid;
-  const label = `${formatPrix(best.mid, dec)}  ·  spread ${formatPrix(spread, dec)}`;
-  ctx.font = `600 ${POLICE_CANVAS_MONO}`;
-  const lw = ctx.measureText(label).width + 12;
+  // L’écart des meilleures offres peut être inférieur au pas d’agrégation
+  // des barres. À 100 000 USD, un écart de 0,02 USD s’affichait comme 0.
+  const ecart = formatPrix(spread, 8).replace(/\.?0+$/, "");
+  const label = `${formatPrix(best.mid, dec)} · écart ${ecart}`;
+  ctx.font = `600 ${POLICE_DOM_MONO}`;
+  const lw = Math.min(ctx.measureText(label).width + 12, w - 2 * Math.min(priceW, 80));
   const lx = w / 2 - lw / 2;
   ctx.fillStyle = rgba(tk.bg, 0.96);
   ctx.fillRect(lx, midY - 8, lw, 16);
@@ -278,7 +291,7 @@ function dessinerLadder(ctx: CanvasRenderingContext2D, w: number, h: number, liv
   ctx.strokeRect(lx + 0.5, midY - 7.5, lw - 1, 15);
   ctx.fillStyle = rgbCss(tk.text);
   ctx.textAlign = "center";
-  ctx.fillText(label, w / 2, midY);
+  ctx.fillText(label, w / 2, midY, lw - 12);
 }
 
 /** Tracé d'une courbe d'escalier de profondeur (aire fermée vers la baseline). */
@@ -347,7 +360,7 @@ function dessinerDepth(ctx: CanvasRenderingContext2D, w: number, h: number, livr
 
   // Repères d'axes : bornes de prix + profondeur max.
   const dec = decimalesPas(pasArrondi(mid));
-  ctx.font = POLICE_CANVAS_MONO;
+  ctx.font = POLICE_DOM_MONO;
   ctx.fillStyle = rgbCss(tk.textDim);
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
@@ -386,7 +399,7 @@ function dessinerCout(
   ctx.lineTo(w, y0 + 0.5);
   ctx.stroke();
 
-  ctx.font = POLICE_CANVAS_MONO;
+  ctx.font = POLICE_DOM_MONO;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   let y = y0 + 11;
@@ -395,21 +408,21 @@ function dessinerCout(
     const vente = coutExecution(livre, "vente", n);
     const aTxt = !achat ? "—" : achat.couvert ? formatBps(achat.slippageBps) : "> carnet";
     const vTxt = !vente ? "—" : vente.couvert ? formatBps(vente.slippageBps) : "> carnet";
-    ctx.fillStyle = rgbCss(tk.textDim);
-    ctx.fillText(`${formatUsd(n)}`, 6, y);
+    ctx.fillStyle = rgbCss(tk.text);
+    ctx.fillText(formatUsd(n), 6, y, w * 0.26 - 10);
     ctx.fillStyle = achat && achat.couvert ? rgbCss(tk.up) : rgbCss(tk.textDim);
-    ctx.fillText(`achat ${aTxt}`, w * 0.32, y);
+    ctx.fillText(`achat ${aTxt}`, w * 0.26, y, w * 0.37 - 6);
     ctx.fillStyle = vente && vente.couvert ? rgbCss(tk.down) : rgbCss(tk.textDim);
-    ctx.fillText(`vente ${vTxt}`, w * 0.66, y);
-    y += 12;
+    ctx.fillText(`vente ${vTxt}`, w * 0.63, y, w * 0.37 - 6);
+    y += 16;
   }
   const prof = profondeurAPct(livre, 0.005);
-  ctx.fillStyle = rgbCss(tk.textDim);
+  ctx.fillStyle = rgbCss(tk.text);
   const profTxt = prof
     ? `±0,5 % : bid ${formatUsd(prof.bidUsd)} · ask ${formatUsd(prof.askUsd)}`
     : "±0,5 % : —";
-  ctx.fillText(profTxt, 6, y);
-  y += 12;
+  ctx.fillText(profTxt, 6, y, w - 12);
+  y += 16;
   const i = desequilibre(livre, 10);
   const iTxt = i === null ? "—" : i.toFixed(2);
   ctx.fillText(`déséquilibre I(10) ${iTxt}`, 6, y);
@@ -435,7 +448,7 @@ function dessinerCout(
   }
 
   ctx.fillStyle = rgbCss(tk.textDim);
-  ctx.font = POLICE_CANVAS;
+  ctx.font = POLICE_DOM;
   const best = meilleursNiveaux(livre);
   let couverture = "—";
   if (best) {
@@ -448,7 +461,7 @@ function dessinerCout(
       couverture = `±${pct.toFixed(1)} %`;
     }
   }
-  ctx.fillText(`Binance spot · carnet reçu ${couverture} · descriptif, hors frais`, 6, y0 + h - 8);
+  ctx.fillText(`Binance spot · carnet reçu ${couverture} · descriptif, hors frais`, 6, y0 + h - 11, w - 12);
 }
 
 function dessinerMicrostructure(ctx: CanvasRenderingContext2D, w: number, y0: number, v: MicrostructureView, tk: Tokens): void {
@@ -456,27 +469,27 @@ function dessinerMicrostructure(ctx: CanvasRenderingContext2D, w: number, y0: nu
   ctx.fillRect(0, y0, w, MICRO_H);
   ctx.strokeStyle = rgbCss(tk.border);
   ctx.beginPath(); ctx.moveTo(0, y0 + 0.5); ctx.lineTo(w, y0 + 0.5); ctx.stroke();
-  ctx.font = POLICE_CANVAS_MONO;
+  ctx.font = POLICE_DOM;
   ctx.textBaseline = "middle"; ctx.textAlign = "left";
   let y = y0 + 10;
   const line = (text: string, color = tk.textDim) => {
-    ctx.fillStyle = rgbCss(color); ctx.fillText(text, 6, y, w - 12); y += 14;
+    ctx.fillStyle = rgbCss(color); ctx.fillText(text, 6, y, w - 12); y += 16;
   };
   const c = MICRO_CONFIG;
   const ofi = v.ofi === null ? "—" : `${formatQte(v.ofi)} base / ${v.ofiNormalized?.toFixed(2) ?? "—"} × L1`;
   line(`OFI ${c.ofiWindowMs / 1000} s : ${ofi}`, tk.text);
-  line(`Microprix / mid : ${v.micropriceBps === null ? "—" : formatBps(v.micropriceBps)}`);
+  line(`Microprix / mid : ${v.micropriceBps === null ? "—" : formatBps(v.micropriceBps)}`, tk.text);
   line(`OFI n=${v.samples} · ${(v.durationMs / 1000).toFixed(1)} s · minimum ${c.ofiWarmupMs / 1000} s / ${c.ofiMinimum}`);
   line(`Résilience L2 · heuristique · ±${c.bandBps} bps`, tk.text);
   const sideLine = (name: string, side: ReconstitutionView) => {
     const time = side.medianMs === null ? "—" : `${(side.medianMs / 1000).toFixed(2)} s`;
     const pending = side.pendingMs === null ? `réf.${side.baselineSamples}` : `en cours ${(side.pendingMs / 1000).toFixed(1)}s`;
-    line(`${name} t80 ${time} · n=${side.completed} · cens.${side.censored} · ${pending}`);
+    line(`${name} t80 ${time} · n=${side.completed} · cens.${side.censored} · ${pending}`, tk.text);
   };
   sideLine("Bid", v.bid); sideLine("Ask", v.ask);
-  line(`Retrait ≥${c.withdrawalFraction * 100}% ≤${c.withdrawalMaxMs / 1000}s · réf.${c.baselineMs / 1000}s / ${c.baselineMinimum} points`);
-  line(`Retour ${c.recoveryFraction * 100}% ≥${c.recoveryHoldMs / 1000}s · censure ${c.recoveryTimeoutMs / 1000}s`);
-  line(`Médiane ${c.historyMs / 60_000}min / ${c.maxEvents} évts · bande fixe · annulations incluses`);
+  line(`Retrait ≥ ${c.withdrawalFraction * 100} % en ≤ ${c.withdrawalMaxMs / 1000} s · réf. ${c.baselineMs / 1000} s / ${c.baselineMinimum} points`);
+  line(`Retour à ${c.recoveryFraction * 100} % pendant ≥ ${c.recoveryHoldMs / 1000} s · censure ${c.recoveryTimeoutMs / 1000} s`);
+  line(`Médiane ${c.historyMs / 60_000} min / ${c.maxEvents} évts · annulations incluses`);
   line(v.status === "en direct" ? v.resilienceStatus : v.status);
 }
 
@@ -487,7 +500,7 @@ function dessinerTape(ctx: CanvasRenderingContext2D, w: number, h: number, trade
 
   const nRows = Math.max(1, Math.floor(h / TAPE_ROW_H));
   const recents = trades.slice(-nRows).reverse(); // plus récent en haut
-  ctx.font = POLICE_CANVAS_MONO;
+  ctx.font = POLICE_DOM_MONO;
   ctx.textBaseline = "middle";
   const xPrix = w * 0.62;
 
@@ -764,14 +777,14 @@ export function DomWindow() {
       <EnTeteFenetre
         mnemo="DOM"
         titre="Carnet d'ordres"
-        sousTitre={isBinance ? `${symbol} · Binance` : "Binance uniquement"}
+        sousTitre={isBinance ? `${symbol} · Binance · ${LECTURE_CARNET[tab]}` : "Binance uniquement"}
       />
 
       <Onglets
         options={[
-          { id: "ladder", label: "Ladder" },
-          { id: "depth", label: "Depth" },
-          { id: "tape", label: "Tape" },
+          { id: "ladder", label: "Prix" },
+          { id: "depth", label: "Profondeur" },
+          { id: "tape", label: "Transactions" },
         ] as const}
         actif={tab}
         onChange={setTab}
@@ -782,7 +795,7 @@ export function DomWindow() {
         <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5 text-[11px] text-text-dim">
           {tab === "tape" ? (
             <>
-              <span className="mr-1">Gros trade &gt;</span>
+              <span className="mr-1">Transaction &gt;</span>
               {SEUILS_GROS_TRADE.map((s) => (
                 <button
                   key={s}
@@ -828,24 +841,40 @@ export function DomWindow() {
         </div>
       )}
 
-      <PanneauDiagnosticMicrostructure />
-      {isBinance && <PanneauStabiliteCarnet />}
-
-      {/* Corps : canvas (Binance) ou message d'indisponibilité. */}
-      <div className="min-h-0 flex-1 overflow-auto">
-      <div ref={containerRef} className="relative h-full min-h-[340px]">
+      {/* Un seul défilement pour le carnet et les diagnostics. La hauteur minimale
+          laisse de la place aux prix même avec les deux bandeaux de mesures. */}
+      <div ref={containerRef} className={isBinance ? "relative min-h-[392px] flex-1" : "shrink-0"}>
         {isBinance ? (
-          <canvas ref={canvasRef} className="block h-full w-full" />
+          <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
         ) : (
           <div className="px-4 py-3">
             <Vide>
-              Carnet d'ordres non disponible pour cette source — DOM, depth chart et time &amp; sales sont
-              réservés à Binance.
+              Carnet d'ordres non disponible pour cette source. Les prix, la profondeur et les
+              transactions sont réservés à Binance.
             </Vide>
           </div>
         )}
       </div>
-      </div>
+      {isBinance && tab !== "tape" && (
+        <section className="space-y-1 border-b border-border px-3 py-2 text-text-dim">
+          {coutVisible && (
+            <p>
+              <strong>Coût hors frais.</strong> L’écart au milieu de la fourchette est exprimé en points de base
+              (bps). Un point vaut 0,01 %. « &gt; carnet » indique un volume insuffisant dans le carnet reçu.
+            </p>
+          )}
+          <p>
+            <strong>OFI.</strong> Aux meilleurs prix, un flux net positif traduit une pression à l’achat,
+            un flux négatif une pression à la vente.
+          </p>
+          <p>
+            <strong>t80.</strong> Temps médian de retour à 80 % de la profondeur initiale dans une bande de
+            prix fixe après un retrait.
+          </p>
+        </section>
+      )}
+      <PanneauDiagnosticMicrostructure />
+      {isBinance && <PanneauStabiliteCarnet />}
     </>
   );
 }

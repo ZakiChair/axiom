@@ -1,0 +1,34 @@
+/* À nombre égal de panneaux avant et après un remplacement, KLineChart
+   v9 peut garder la hauteur intermédiaire dans le style en ligne du canvas.
+   Le parent a toujours les dimensions finales du tracé et des axes. */
+.axiom-kline canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+.legende-panneau { width: max-content; }
+.legende-panneau [data-role=outils] { display: none; }
+.legende-panneau[data-compact=true] [data-role=outils] {
+  display: block;
+  order: 1;
+  min-width: 32px;
+  min-height: 28px;
+  font-size: 16px;
+}
+.legende-panneau[data-compact=true]:has([aria-expanded=false]) {
+  padding: 0;
+}
+.legende-panneau[data-compact=true]:has([aria-expanded=false]) > :not([data-role=outils], [data-role=statut]) {
+  display: none;
+}
+
+/* Une fois le menu des liquidations déplié, garder lisibles les commandes. */
+.legende-panneau[data-compact=true]:has([data-role=courbes]) {
+  background-color: var(--surface);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.legende-panneau[data-compact=true]:has([data-role=courbes]) :is([data-role=pastille], [data-role=label]) {
+  display: none;
+}
+[data-clotures=false] > .legende-panneau [data-role=clotures] { display: none; }

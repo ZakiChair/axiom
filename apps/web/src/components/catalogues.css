@@ -90,7 +90,7 @@
   overflow: hidden;
 }
 .axiom-toolbar .terminal-nav .axiom-menu-mobile.axiom-fonctions {
-  width: min(655px, 100vw - 202px);
+  width: min(728px, 100vw - 240px);
   height: min(620px, 100dvh - 156px);
   max-height: none;
   margin-top: 8px;
@@ -127,9 +127,10 @@
 }
 .fonctions-liste > div + div { margin-top: 7px; border-top: 1px solid var(--border); }
 .axiom-menu-mobile .fonctions-liste button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 9px;
   width: 100%;
   min-height: 37px;
   padding: 7px 10px;
@@ -146,17 +147,32 @@
   font-size: 11.5px;
   letter-spacing: .025em;
 }
-.fonctions-liste button > span:nth-child(2) { flex: 1; }
+.fonction-nom {
+  display: flex;
+  align-items: baseline;
+  gap: 3px 8px;
+  flex-wrap: wrap;
+  font-weight: 580;
+}
+.fonction-usage {
+  grid-column: 2;
+  color: var(--n-300);
+  font-size: 12px;
+}
 .fonctions-liste .axiom-badge {
   text-transform: none;
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 6px;
   letter-spacing: 0;
   border-radius: 5px;
   font-weight: 550;
 }
 .fonctions-liste .axiom-badge.text-accent { background: var(--selection); border-color: transparent; }
+.axiom-fonctions .fonctions-liste button:hover { background: var(--hover); }
 .axiom-fonctions .fonctions-liste button:is(:focus-visible,:active) { background: var(--selection); }
+:root[data-theme=cute] .axiom-fonctions :is(.fonctions-liste button > span:first-child,.axiom-badge.text-accent,[aria-pressed=true]) {
+  color: var(--text);
+}
 .axiom-mobile .catalogue-recherche { padding-inline: 12px; gap: 8px; }
 .axiom-mobile .catalogue-recherche [role=status] span { display: none; }
 .axiom-mobile .fonctions-contenu { flex-direction: column; }
@@ -169,12 +185,10 @@
 }
 .axiom-mobile .fonctions-liste button {
   min-height: 46px;
-  display: grid;
   gap: 4px 6px;
-  grid-template-columns: 62px 1fr;
   padding-inline: 8px;
 }
-.axiom-mobile .fonctions-liste button > .axiom-badge { grid-column: 2; justify-self: start; }
+.axiom-mobile .fonction-usage { grid-column: 1 / -1; }
 
 /* Palette et aide */
 .axiom-palette { padding-top: min(12dvh, 120px); }

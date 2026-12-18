@@ -4,10 +4,11 @@
  *
  * Bloc TOUJOURS monté, masqué en CSS via `visible` — convention de montage des canvases d'OMON
  * (cf. VueSmile). TOUTE la logique (state, mémos, effets, handlers) reste dans l'orchestrateur ;
- * ce fichier ne reçoit que des props. ZÉRO changement de rendu.
+ * ce fichier ne reçoit que des props.
  * Quatrième métrique « ΔOI » (DeltaOi.tsx, chantier du 7 novembre 2026) : variation non signée
  * depuis un instantané quotidien J-1 ou J-7, date de référence toujours affichée.
  */
+import { useMemo } from "react";
 import type { CelluleOi, GrilleOi } from "../../data/oiHeatmap";
 import type { CelluleDeltaOi, ReferencesOi, ResultatDeltaOi } from "../../data/deltaOiStrikes";
 import { formatUsd, formatDec, formatUsdSigne } from "../../lib/format";
@@ -42,6 +43,7 @@ interface Props {
   survolHeatmap: SurvolHeatmap | null;
   celluleSurvol: CelluleOi | null;
   grilleOi: GrilleOi | null;
+  bande: number[];
   primeCellule: number | null;
   deltaOi: DonneesDeltaOi;
 }
@@ -58,26 +60,31 @@ export function VueHeatmap({
   survolHeatmap,
   celluleSurvol,
   grilleOi,
+  bande,
   primeCellule,
   deltaOi,
 }: Props) {
   const enDelta = heatmapMetrique === "doi";
   const celluleDelta = enDelta ? deltaOi.celluleSurvol : null;
+  const picOi = useMemo(() => {
+    if (!grilleOi || heatmapMetrique !== "oi") return null;
+    const visibles = new Set(bande);
+    return grilleOi.cellules.reduce<CelluleOi | null>((pic, c) =>
+      visibles.has(c.strike) && c.oiTotal > (pic?.oiTotal ?? 0) ? c : pic, null);
+  }, [grilleOi, bande, heatmapMetrique]);
   return (
     <div className={visible ? undefined : "hidden"}>
-      <div className="mb-3 flex items-center justify-between text-[11px] text-text-dim">
-        <span>
-          {heatmapMetrique === "oi"
-            ? "Open interest"
-            : heatmapMetrique === "gex"
-              ? "|GEX| (murs de gamma)"
-              : heatmapMetrique === "doi"
-                ? "ΔOI (non signé)"
-                : "Volume 24h"}{" "}
-          par strike × échéance
-        </span>
+      <div className="omon-titre-vue">
+        <h3>{{ oi: "Positions ouvertes (OI)", gex: "Exposition gamma nette", doi: "Évolution des positions ouvertes", volume: "Volume échangé sur 24 h" }[heatmapMetrique]}</h3>
         <Fraicheur loading={loading} majTs={majTs} />
       </div>
+      <p className="omon-guide-vue">
+        {picOi && <>Le <b>{new Date(picOi.expiryMs).toLocaleDateString("fr-FR", { timeZone: "UTC", dateStyle: "medium" })}</b> à <b>{formatUsdExact(picOi.strike)}</b> concentre le plus de positions visibles, soit <b>{picOi.oiTotal.toLocaleString("en-US", { maximumFractionDigits: 3 })} {deltaOi.devise}</b>. </>}
+        {heatmapMetrique === "gex" ? "L’intensité indique la taille du GEX et la couleur son signe. "
+          : enDelta ? "Une hausse de l’intérêt ouvert ne révèle pas le sens des transactions. "
+            : "Les cases les plus intenses portent les plus gros montants. "}
+        Chaque colonne représente une échéance, chaque ligne un prix d’exercice.
+      </p>
 
       {erreur && (
         <div className="mb-3">
@@ -89,6 +96,7 @@ export function VueHeatmap({
         <div className="relative">
           <canvas
             ref={heatmapCanvasRef}
+            role="img" aria-label="Carte par prix d’exercice et délai avant échéance"
             className="h-[300px] w-full"
             onPointerDown={onSurvolHeatmap}
               onPointerMove={onSurvolHeatmap}
@@ -146,7 +154,7 @@ export function VueHeatmap({
           )}
         </div>
       </div>
-      <div className="mt-1 flex items-center gap-4 text-[10px] text-text-dim">
+      <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-text-dim">
         {enDelta ? (
           <>
             <span className="flex items-center gap-1">
@@ -180,7 +188,7 @@ export function VueHeatmap({
           </span>
         )}
         <span className="flex items-center gap-1">
-          <span className="text-accent">◆</span>
+          <span className="text-text">◆</span>
           max pain
         </span>
       </div>

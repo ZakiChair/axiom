@@ -33,12 +33,7 @@ export function avertissementsHl(releve: ActiviteHl): string[] {
   return messages;
 }
 
-/** Le collecteur local indexe les contrats sous leur base USDT, avec quelques alias ×1 000. */
-export function symboleLocalHl(coin: string): string | null {
-  if (/^k(PEPE|SHIB|BONK|FLOKI|LUNC)$/.test(coin)) return `1000${coin.slice(1)}USDT`;
-  return /^[A-Z0-9]{2,10}$/.test(coin) && !/^1000(PEPE|SHIB|BONK|FLOKI|LUNC)$/.test(coin)
-    ? `${coin}USDT` : null;
-}
+export { symboleLocalHl } from "../data/futuresHl";
 
 /** Double contrôle car le daemon peut aussi servir des liquidations Bybit et OKX. */
 export function liquidationsLocalesHl(lignes: LiqDaemon[], debut: number, fin: number) {

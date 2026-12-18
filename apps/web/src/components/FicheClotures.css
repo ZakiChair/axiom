@@ -1,0 +1,20 @@
+.fiche-clotures-graphe {
+  position: absolute;
+  z-index: 30;
+  left: clamp(4px, 1%, 8px);
+  width: min(470px, 100% - 8px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #0005;
+}
+.fiche-clotures-live { max-width: 470px; margin: 8px auto; }
+:is(.fiche-clotures-live, .fiche-clotures-graphe):focus { outline: none; }
+
+/* Le bouton de fermeture reste accessible pendant le défilement sur écran court. */
+.fiche-clotures-graphe .clh-entete {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}

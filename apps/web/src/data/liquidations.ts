@@ -5,17 +5,9 @@
  * `subscribeLiquidations(symbol, cb)` est l'AGRÉGATEUR : il ouvre les deux et fusionne
  * dans `cb` ; l'unsubscribe retourné ferme les deux. Chaque liquidation porte sa `venue`.
  *
- * ⚠️ Historique : la 1re implémentation utilisait Binance `@forceOrder` (fstream), mais
- * `fstream.binance.com` est GÉO-BLOQUÉ depuis certains réseaux (dont celui de Zaki) : le
- * WebSocket s'ouvre mais Binance ne pousse AUCUNE donnée futures (ni trades ni
- * liquidations) → la fenêtre restait vide « en attente ». Bybit + OKX sont accessibles
- * (CORS `*`, mêmes venues que les adaptateurs de charting) et délivrent en réel.
- *
- * BYBIT — format vérifié en réel :
- *   { topic:"allLiquidation.BTCUSDT", data:[{ T:ms, s:"BTCUSDT", S:"Sell", v:"0.007", p:"65513.30" }] }
- *   - S = côté TAKER de l'ordre de liquidation (convention Bybit, alignée sur Binance) :
- *     "Sell" → une position LONGUE est fermée de force (vente) → LONG liquidé ;
- *     "Buy"  → une position COURTE est fermée de force (rachat) → SHORT liquidé.
+ * BYBIT allLiquidation : S désigne la position liquidée (Buy = long, Sell = short).
+ * Le prix p est le prix de faillite, pas nécessairement le prix de l'exécution.
+ * https://bybit-exchange.github.io/docs/v5/websocket/public/all-liquidation
  *
  * OKX — canal `liquidation-orders` (VÉRIFIÉ doc officielle v5, cf. sources plus bas) :
  *   La souscription `{channel:"liquidation-orders", instType:"SWAP"}` pousse TOUTES les
@@ -23,7 +15,7 @@
  *   { arg:{channel:"liquidation-orders", instType:"SWAP"},
  *     data:[{ instId:"BTC-USDT-SWAP", details:[{ posSide:"long", side:"sell", bkPx:"65000", sz:"20", ts:"ms" }] }] }
  *   - posSide (long/short/net) = côté de la POSITION liquidée, PRIORITAIRE sur `side` ;
- *     si posSide="net"/absent → repli `side` (sell→long liquidé, buy→short, comme Bybit).
+ *     si posSide="net"/absent → repli `side` (sell→long liquidé, buy→short).
  *   - `sz` est en CONTRATS → qty (base) = sz × ctVal, où ctVal (« face value » d'un
  *     contrat) vient de GET /api/v5/public/instruments?instType=SWAP&instFamily=<F>
  *     (mémoïsé par instId ; les liq reçues avant le ctVal sont bufferisées puis rejouées).
@@ -62,7 +54,7 @@ export interface Liquidation {
   time: number;
   side: "long" | "short";
   qty: number; // quantité en actif de base
-  price: number; // prix d'exécution
+  price: number; // prix publié, prix de faillite chez Bybit et OKX
   notionalUsd: number; // qty × price (perp USDT → notionnel ≈ USD)
   venue: "bybit" | "okx"; // exchange d'origine de la liquidation
 }
@@ -71,7 +63,7 @@ export interface Liquidation {
 interface BybitLiqEntry {
   T?: number; // timestamp (ms)
   s?: string; // symbole
-  S?: string; // "Buy" | "Sell" (côté taker de la liquidation)
+  S?: string; // "Buy" | "Sell" (côté de la position liquidée)
   v?: string; // volume (base)
   p?: string; // prix
 }
@@ -82,17 +74,17 @@ interface BybitLiqMessage {
 
 /**
  * Parse une entrée de liquidation Bybit en Liquidation, ou null si illisible. PURE & testée.
- * S="Sell" (taker vend) → LONG liquidé ; S="Buy" (taker rachète) → SHORT liquidé.
+ * S="Buy" → LONG liquidé, S="Sell" → SHORT liquidé.
  */
 export function parseBybitLiquidation(entry: BybitLiqEntry): Liquidation | null {
   const qty = Number(entry?.v);
   const price = Number(entry?.p);
   const time = Number(entry?.T);
-  if (!Number.isFinite(qty) || !Number.isFinite(price) || price <= 0) return null;
+  if (!Number.isSafeInteger(time) || time <= 0 || !(qty > 0 && price > 0 && Number.isFinite(qty * price))) return null;
   if (entry.S !== "Buy" && entry.S !== "Sell") return null;
   return {
-    time: Number.isFinite(time) ? time : Date.now(),
-    side: entry.S === "Sell" ? "long" : "short",
+    time,
+    side: entry.S === "Buy" ? "long" : "short",
     qty,
     price,
     notionalUsd: qty * price,
@@ -215,7 +207,7 @@ export function okxCouvre(symbol: string): boolean {
 /**
  * Côté de la POSITION liquidée depuis `posSide`/`side` OKX. posSide PRIORITAIRE
  * (long/short) ; sinon (net/absent) repli sur `side` : sell→long liquidé, buy→short
- * (même convention que Bybit). Renvoie `null` si indéterminé. PURE (locale).
+ * (côté de l’ordre). Renvoie `null` si indéterminé. PURE (locale).
  */
 function okxCoteLiquidee(posSide: unknown, side: unknown): "long" | "short" | null {
   if (posSide === "long") return "long";
@@ -243,12 +235,12 @@ export function parseOkxLiquidation(
   const sz = Number(d.sz);
   const price = Number(d.bkPx);
   const time = Number(d.ts);
-  if (!Number.isFinite(sz) || !Number.isFinite(price) || price <= 0) return null;
+  if (!Number.isSafeInteger(time) || time <= 0 || !(sz > 0 && price > 0 && Number.isFinite(sz * ctVal * price))) return null;
   const side = okxCoteLiquidee(d.posSide, d.side);
   if (side === null) return null;
   const qty = sz * ctVal;
   return {
-    time: Number.isFinite(time) ? time : Date.now(),
+    time,
     side,
     qty,
     price,

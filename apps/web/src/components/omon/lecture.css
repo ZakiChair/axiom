@@ -1,0 +1,158 @@
+/* Le volet OMON est redimensionnable indépendamment de la fenêtre principale. */
+.omon-fenetre {
+  container: omon / inline-size;
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.omon-fenetre :where(summary, button) { cursor: pointer; }
+.omon-fenetre :is(.text-\[10px\], .text-\[11px\]) { font-size: 12px; }
+.omon-fenetre :is(.axiom-note-source, summary) { font-size: 12px; line-height: 1.5; }
+.omon-fenetre :is(details, section) { overflow-wrap: anywhere; }
+.omon-fenetre button { overflow-wrap: normal; }
+.omon-navigation {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 9px;
+}
+.omon-navigation button {
+  display: grid;
+  gap: 2px;
+  padding: 5px 0 7px;
+  border-bottom: 2px solid transparent;
+  font-weight: 570;
+  min-height: 46px;
+}
+.omon-navigation button span { color: var(--text-dim); font-weight: 430; font-size: 11px; }
+.omon-navigation button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--selection);
+  border-color: var(--accent);
+}
+.omon-navigation button:hover { background: var(--hover); }
+.omon-echeance select { flex: 1 1 180px; }
+.omon-smile h3 { font-size: 14px; font-weight: 610; line-height: 1.4; }
+.omon-smile > h3 { margin: 16px 0 6px; }
+.omon-lecture {
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.omon-lecture p { margin-top: 5px; }
+.omon-lecture b { font-weight: 610; }
+.omon-amplitude {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1px 10px;
+  line-height: 1.2;
+}
+.omon-amplitude h3 { margin-right: auto; }
+.omon-amplitude strong { font-size: 22px; font-weight: 620; letter-spacing: -.025em; color: var(--accent); }
+.omon-amplitude span { font-size: 15px; }
+.omon-intervalle {
+  margin: 9px 0 6px;
+  padding-top: 10px;
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  font-weight: 570;
+}
+.omon-intervalle span:nth-child(2) { font-weight: 400; color: var(--text-dim); }
+.omon-intervalle b { color: var(--text); }
+.omon-intervalle::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  background: linear-gradient(90deg, var(--accent) 2px, transparent 2px calc(50% - 1px), var(--text) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px) calc(100% - 2px), var(--accent) calc(100% - 2px)),
+    linear-gradient(transparent 3px, color-mix(in srgb, var(--accent) 65%, transparent) 3px 5px, transparent 5px);
+  height: 8px;
+}
+.omon-cle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin: 12px 0 7px;
+  font-size: 12px;
+}
+.omon-cle h3 { margin-right: auto; }
+.omon-cle span::before {
+  content: "";
+  display: inline-block;
+  width: 20px;
+  vertical-align: middle;
+  margin-right: 5px;
+  border-top: 3px solid var(--serie-1);
+}
+.omon-cle .omon-put::before { border-top: 2px dashed var(--serie-2); }
+.omon-graphe { height: 198px; }
+.omon-aide { color: var(--text-dim); font-size: 13px; margin-top: 7px; }
+.omon-aide summary { color: var(--accent); min-height: 30px; padding: 5px 0; }
+.omon-aide p { margin-bottom: 8px; }
+.omon-aide b { color: var(--text); font-weight: 560; }
+.omon-reperes {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(auto-fit, minmax(min(195px,100%),1fr));
+}
+.omon-reperes > div {
+  padding: 9px 11px;
+  font-size: 12px;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 8px;
+}
+.omon-reperes b { display: block; font-size: 16px; font-weight: 580; color: var(--text); margin-block: 3px; }
+.omon-reperes span { color: var(--text); font-size: 13px; }
+.omon-aide + .omon-reperes { margin-top: 8px; }
+.omon-niveau { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.omon-niveau input { flex: 1 0 110px; min-width: 0; }
+.omon-niveau .axiom-tuile-stat { flex: 4 0 215px; }
+@container omon (max-width: 550px) {
+  .omon-cle h3 { flex-basis: 100%; }
+  .omon-lecture { padding: 9px 10px; }
+  .omon-graphe { height: 173px; }
+}
+@container omon (max-width: 420px) {
+  .omon-navigation button { font-size: 12px; }
+  .omon-navigation button span { font-size: 11px; }
+  .omon-amplitude strong { font-size: 18px; }
+  .omon-amplitude span { font-size: 13px; }
+  .omon-intervalle { font-size: 12px; }
+  .omon-fenetre .axiom-segmente > button.flex-1 { padding-inline: 6px; }
+  .omon-fenetre details dl { grid-template-columns: 1fr; }
+}
+@container omon (max-width: 337px) {
+  .omon-navigation button { font-size: 11px; }
+  .omon-navigation button span { font-size: 10px; }
+  .omon-amplitude h3 { flex-basis: 100%; }
+  .omon-amplitude strong { font-size: 20px; }
+  .omon-echeance select { flex-basis: 170px; }
+  .omon-recu { display: block; font-size: 11px; }
+}
+.omon-source {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+}
+.omon-source > button { white-space: nowrap; }
+.omon-source .omon-horaires { font-size: 11px; gap: 1px 10px; }
+.omon-source .omon-horaires > span { white-space: nowrap; }
+.omon-guide-vue { font-size: 13px; line-height: 1.48; margin: 3px 0 9px; }
+.omon-titre-vue { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; justify-content: space-between; }
+.omon-titre-vue h3 { font-size: 14px; font-weight: 610; }
+.omon-expositions > div { gap: 0 5px; }
+.omon-expositions > div span:last-child { font-size: 15px; }
+@container omon (max-width: 510px) {
+  .omon-source { grid-template-columns: 1fr auto; gap: 4px; }
+  .omon-horaires { grid-column: 1 / -1; grid-row: 2; }
+  .omon-echeance select:disabled { display: none; }
+  .omon-fenetre .omon-marches { gap: 4px; }
+  .omon-fenetre .omon-marches .axiom-segmente > button.flex-1 { padding-inline: 4px; }
+  .omon-expositions > div span:last-child { font-size: 13px; }
+}

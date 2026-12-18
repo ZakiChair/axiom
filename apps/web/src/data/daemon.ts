@@ -78,6 +78,8 @@ export interface SanteCollecteurLiq {
    * complètes (Bybit/OKX), dont l'historique fait foi pour le repli Coinalyze.
    */
   partiel?: boolean;
+  /** Souscription aux liquidations Binance activée par configuration locale. */
+  actif?: boolean;
   /** Part du flux couverte (∈ [0,1]) ou null en mesure — venues partielles seulement. */
   couverture?: number | null;
   /** Adresses suivies (venues partielles à souscriptions par utilisateur). */
@@ -120,6 +122,7 @@ export function parseSanteCollecteurs(payload: unknown): SanteLiquidationsDaemon
     };
     // Champs OPTIONNELS des venues partielles (daemon récent) — lus tolérant.
     if (v.partiel === true) entree.partiel = true;
+    if (typeof v.actif === "boolean") entree.actif = v.actif;
     if (typeof v.couverture === "number" && Number.isFinite(v.couverture) && v.couverture >= 0 && v.couverture <= 1) {
       entree.couverture = v.couverture;
     } else if (v.couverture === null) {
@@ -151,6 +154,7 @@ export function venuesMuettes(
   if (sante === null) return [];
   const out: VenueMuette[] = [];
   for (const [venue, etat] of Object.entries(sante.venues)) {
+    if (etat.actif === false) continue;
     const depuisMs = maintenant - Math.max(etat.dernierMessageTs, sante.demarreTs);
     if (depuisMs > SEUIL_COLLECTEUR_MUET_MS) out.push({ venue, depuisMs });
   }
@@ -259,6 +263,7 @@ async function sonder(): Promise<boolean> {
   }
   etatDaemon = ok;
   capabilitiesDaemon = health ? new Set(health.capabilities) : new Set();
+  if (!capabilitiesDaemon.has("liquidations")) daemonBybitPosition = false;
   santeCollecteurs = collecteurs;
   dernierSondageTs = Date.now();
   if (ok) {
@@ -694,11 +699,7 @@ export async function candlesGet(
 
 // ─────────────────────────── Liquidations (historique persistant) ───────────────────────────
 
-/**
- * Une liquidation au format de fil du daemon — IDENTIQUE au stockage SQLite (LiqFil).
- * Comme les champs coïncident, aucune traduction n'est nécessaire (contrairement aux
- * bougies) : les lots sont poussés et relus tels quels.
- */
+/** Le côté désigne la position liquidée, quelle que soit la version du daemon. */
 export interface LiqDaemon {
   t: number;
   venue: string;
@@ -706,6 +707,14 @@ export interface LiqDaemon {
   price: number;
   qty: number;
   usd: number;
+}
+
+// Le format v1 est compris par les deux versions, y compris avant le premier GET.
+let daemonBybitPosition = false;
+
+/** Conversion symétrique à la lecture et à l’écriture, sans modifier le lot source. */
+function inverserBybitV1(ligne: LiqDaemon): LiqDaemon {
+  return ligne.venue === "bybit" ? { ...ligne, side: ligne.side === "long" ? "short" : "long" } : ligne;
 }
 
 /** Le collecteur par actif stocke les liquidations sous l’ancienne clé USDT. */
@@ -717,6 +726,8 @@ function urlLiquidations(symbole: string): string {
 
 /** Bornes optionnelles d'une lecture de liquidations. */
 export interface OptionsLiquidationsGet {
+  /** Annule uniquement cette lecture, sans interrompre la sonde commune du daemon. */
+  signal?: AbortSignal;
   depuis?: number;
   jusqua?: number;
   limite?: number;
@@ -742,11 +753,13 @@ export async function liquidationsGet(
     if (opts.limite !== undefined) params.set("limite", String(opts.limite));
     if (opts.venue !== undefined) params.set("venue", opts.venue);
     const query = params.toString();
-    const res = await fetch(urlLiquidations(symbole) + (query ? `?${query}` : ""));
+    if (opts.signal?.aborted) return null;
+    const res = await fetch(urlLiquidations(symbole) + (query ? `?${query}` : ""), { signal: opts.signal });
     if (!res.ok) return null;
-    const corps = (await res.json()) as { liquidations?: LiqDaemon[] };
+    const corps = (await res.json()) as { bybitPosition?: boolean; liquidations?: LiqDaemon[] };
     if (!Array.isArray(corps.liquidations)) return null;
-    return corps.liquidations;
+    daemonBybitPosition = corps.bybitPosition === true;
+    return daemonBybitPosition ? corps.liquidations : corps.liquidations.map(inverserBybitV1);
   } catch {
     return null;
   }
@@ -863,17 +876,19 @@ export async function hlLiqHeatGet(
 }
 
 /**
- * Pousse un lot de liquidations au daemon (insert idempotent). Best-effort SANS sonde
- * (comme `candlesPush`) : renvoie `false` en cas d'échec silencieux. Le format de fil du
- * daemon étant identique à `LiqDaemon`, le lot est envoyé tel quel.
+ * Pousse un lot sans sonde supplémentaire. Le dernier GET valide détermine
+ * si le daemon accepte l’enveloppe explicite pour les liquidations Bybit.
  */
 export async function liquidationsPush(symbole: string, lot: LiqDaemon[]): Promise<boolean> {
   if (lot.length === 0) return true;
+  if (IS_VERCEL) return false;
   try {
+    const corps = !lot.some(l => l.venue === "bybit") ? lot
+      : daemonBybitPosition ? { bybitPosition: true, liquidations: lot } : lot.map(inverserBybitV1);
     const res = await fetch(urlLiquidations(symbole), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(lot),
+      body: JSON.stringify(corps),
     });
     return res.ok;
   } catch {

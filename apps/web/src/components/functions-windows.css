@@ -123,7 +123,15 @@
   pointer-events: none;
 }
 .axiom-window-body > .axiom-entete-fenetre > div:first-child { flex: 1 1 230px; }
-.axiom-window-body > .axiom-entete-fenetre > div + div { max-width: 100%; flex-wrap: wrap; }
+.axiom-window-body > .axiom-entete-fenetre > div + div,
+.axiom-window-body > .axiom-entete-fenetre > div + div > .flex {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+[data-window-id=brief] .axiom-window-body li > .truncate.text-text-dim {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .axiom-window-body > .axiom-entete-fenetre p { font-size: 12px; line-height: 1.5; margin: 0; }
 .axiom-window-body h3.uppercase {
   text-transform: none;
@@ -134,8 +142,49 @@
 }
 .axiom-window-body .axiom-note-source { font-size: 11px; line-height: 1.5; }
 .axiom-window-body :is(.axiom-tuile-stat, .axiom-table-scroll) { border-radius: 9px; }
+/* La largeur utile dépend de la fenêtre, même sur un grand écran. Dans CHAIN
+   le badge de source ne laissait que 46 px pour « Adresses actives ». */
+.axiom-window-body .axiom-tuile-stat {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.axiom-window-body .axiom-tuile-stat:not(.flex-col),
+.axiom-window-body .axiom-tuile-stat > :is(div,span),
+.axiom-window-body .axiom-tuile-stat > div > span {
+  flex-wrap: wrap;
+  max-width: 100%;
+  row-gap: 4px;
+}
+.axiom-window-body .axiom-tuile-stat .truncate {
+  white-space: normal;
+  overflow: visible;
+}
+.axiom-window-body .axiom-tuile-stat > div:first-child > span:first-child,
+.axiom-window-body .axiom-tuile-stat > span:first-child {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--n-300);
+}
 .axiom-window-body .axiom-tuile-stat .tabular-nums { font-weight: 595; }
-.axiom-window-body .axiom-tuile-stat .uppercase { letter-spacing: .035em; }
+.axiom-window-body .axiom-tuile-stat > div.text-text-dim { font-size: 11px; }
+.axiom-window-body .axiom-tuile-stat .axiom-badge {
+  max-width: 100%;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 11px;
+}
+/* Qualité des blocs de CHAIN, en particulier quand les sources sont en erreur. */
+[data-window-id=onchain] .axiom-window-body details :is(summary, p.font-medium) {
+  font-size: 12px;
+  color: var(--text);
+}
+[data-window-id=onchain] .axiom-window-body details .leading-snug {
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 
 /* Contrôles standard de ui.tsx, sans toucher aux commandes superposées aux tracés. */
 .axiom-window-body :is(input, select, textarea).border:not([type=range], [type=color], [type=checkbox], [type=radio]) {
@@ -227,6 +276,12 @@
 }
 
 /* Surfaces de travail denses. */
+[data-window-id=dom] .axiom-window-body > section {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .axiom-window-body [data-source-id] {
   border-radius: 9px;
   background: var(--bg);
@@ -249,7 +304,12 @@
 
 .axiom-mobile .axiom-window-header { border-radius: 0; touch-action: auto; }
 .axiom-mobile .axiom-window-header > div:first-child::before { display: none; }
-.axiom-mobile .axiom-window-header .truncate { font-size: 13px; }
+.axiom-mobile .axiom-window-header > div:first-child .truncate {
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .axiom-mobile .axiom-window-header .axiom-window-tools .truncate { max-width: 48px; font-size: 10px; }
 .axiom-mobile .axiom-window-tools button { min-height: 44px; min-width: 44px; }
 .axiom-mobile .axiom-window-tools .axiom-window-groups { width: 258px; padding: 10px; gap: 4px; }

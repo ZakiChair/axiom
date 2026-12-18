@@ -54,11 +54,17 @@ export function VueGexDex({ metrique, classe, portee, loading, cboeLoading, majT
       <Fraicheur loading={cboeLoading} majTs={majTs} cadenceMs={etf ? 300_000 : 60_000} />
     </div>}
     {(classe === "crypto" ? erreur : cboeErreur) && <ErreurBloc>{classe === "crypto" ? erreur : cboeErreur}</ErreurBloc>}
-    <div className="mb-2 grid grid-cols-3 gap-3 border-y border-border py-1.5 tabular-nums">
+    <div className="omon-expositions mb-2 grid grid-cols-3 gap-3 border-y border-border py-1.5 tabular-nums">
       <div role="group" aria-label="GEX net" className="flex flex-wrap items-baseline gap-x-2"><span className="text-[10px] text-text-dim">GEX $/1 %</span><span className="text-[13px] font-medium">{formatUsd(gexNet)}</span></div>
       <div role="group" aria-label="DEX net" className="flex flex-wrap items-baseline gap-x-2"><span className="text-[10px] text-text-dim">DEX $</span><span className="text-[13px] font-medium">{formatUsd(dexNet)}</span></div>
       <div role="group" aria-label="Spot" className="flex flex-wrap items-baseline gap-x-2"><span className="text-[10px] text-text-dim">Spot</span><span className="text-[13px] font-medium">{formatUsdExact(spotVerdict)}</span>{etf && <small className="block w-full text-text-dim">{converti(spotVerdict)}</small>}</div>
     </div>
+    <p className="omon-guide-vue">
+      {metrique === "gex"
+        ? "Le GEX estime la variation du delta en dollars si le cours gagne 1 %."
+        : "Le DEX traduit la sensibilité actuelle des options en exposition équivalente en dollars."}
+      {" "}Les positions réelles des teneurs de marché sont inconnues.
+    </p>
     <div className="mb-2 flex flex-wrap items-center justify-between gap-1"><Segmente options={[
       { id: "graphique", label: "Graphique" }, { id: "carte", label: "Carte des expositions" },
       ...(classe === "crypto" ? [{ id: "profil" as const, label: "Sensibilité au prix" }] : []),

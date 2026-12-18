@@ -4,7 +4,7 @@
  *
  * Bloc TOUJOURS monté, masqué en CSS via `visible` — convention de montage des canvases d'OMON
  * (cf. VueSmile / VueHeatmap). TOUTE la logique (state, mémos, effets, handlers) reste dans
- * l'orchestrateur ; ce fichier ne reçoit que des props. ZÉRO changement de rendu.
+ * l'orchestrateur ; ce fichier ne reçoit que des props.
  * Bloc « maturité constante » (SurfaceConstante.tsx, chantier du 7 novembre 2026) sous la courbe.
  */
 import type { PointTermIv } from "../../data/termIv";
@@ -181,10 +181,11 @@ export function VueTermIv({
         "« calendrier non couvert », sans part d'événement ni place dans σ base.";
   return (
     <div className={visible ? undefined : "hidden"}>
-      <div className="mb-3 flex items-center justify-between text-[11px] text-text-dim">
-        <span>IV ATM &amp; RR25 par échéance</span>
+      <div className="omon-titre-vue">
+        <h3>Volatilité selon la durée restante</h3>
         <Fraicheur loading={loading} majTs={majTs} />
       </div>
+      <p className="omon-guide-vue">À gauche, l’IV mesure la volatilité annualisée près du cours actuel. À droite, un écart positif en points indique une volatilité plus élevée sur les calls, un écart négatif sur les puts.</p>
 
       {erreur && (
         <div className="mb-3">
@@ -196,6 +197,7 @@ export function VueTermIv({
         <div className="relative">
           <canvas
             ref={termIvCanvasRef}
+            role="img" aria-label="Volatilité implicite et écart entre calls et puts par échéance"
             className="h-[220px] w-full"
             onPointerDown={onSurvolTermIv}
               onPointerMove={onSurvolTermIv}
@@ -253,22 +255,22 @@ export function VueTermIv({
           )}
         </div>
       </div>
-      <div className="mt-1 flex items-center gap-4 text-[10px] text-text-dim">
+      <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-text-dim">
         <span className="flex items-center gap-1">
           <span className="inline-block h-1.5 w-3 rounded bg-accent" />
-          IV ATM
+          IV près du cours
         </span>
         <span className="flex items-center gap-1">
           <span className="inline-block h-1.5 w-3 rounded bg-up" />
-          RR25 ≥ 0
+          Calls ≥ puts
         </span>
         <span className="flex items-center gap-1">
           <span className="inline-block h-1.5 w-3 rounded bg-down" />
-          RR25 &lt; 0
+          Puts &gt; calls
         </span>
         <span className="flex items-center gap-1">
           <span className="inline-block w-3 border-t border-dashed border-serie-3" />
-          σ fwd
+          Volatilité entre deux dates
         </span>
       </div>
 

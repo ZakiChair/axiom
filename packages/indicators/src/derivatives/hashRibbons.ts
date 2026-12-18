@@ -5,7 +5,7 @@
  * (mempool.space, journalier, ~1 an). Capitulation des mineurs quand la SMA courte
  * passe sous la longue ; reprise quand elle repasse au-dessus.
  *
- * Sorties SANS DIMENSION (les deux partagent l'échelle [−1, ~1,2]) :
+ * Sorties SANS DIMENSION (seul le ratio est tracé, le régime est un état) :
  *   ratio  : SMA courte / SMA longue (≈ 1 ; le croisement se lit au passage de
  *            `ratio` par 1,0 ; undefined si l'une des SMA l'est ou si longue ≤ 0)
  *   regime : −1 tant que SMA courte < SMA longue (capitulation), +1 pendant les
@@ -67,7 +67,7 @@ export const hashRibbons: IndicatorDef = {
   ],
   outputs: [
     { key: "ratio", name: "SMA courte / SMA longue", style: "line" },
-    { key: "regime", name: "Régime (−1 capitulation / +1 reprise)", style: "line" },
+    { key: "regime", name: "Régime (−1 capitulation / +1 reprise)", style: "line", masquee: true },
   ],
   calc(candles, params, ctx) {
     const n = candles.length;

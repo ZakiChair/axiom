@@ -35,6 +35,10 @@ import { couleurViridis } from "./liquidationMarkers";
 import {
   cellSousCurseur,
   construireGrille,
+  selectionPics,
+  memesBougies,
+  trierCellules,
+  titrePic,
   dimensionsGrilleVisible,
   intensiteLog,
   desequilibre,
@@ -1471,5 +1475,82 @@ describe("raisonCotationHl — libellé de la place (vérification du 26/09)", (
     expect(raisonCotationHl("BTCFDUSD", "binance")).toBeNull();
     expect(raisonCotationHl("DOTUSD", "coinbase")).toBeNull();
     expect(raisonCotationHl("BTCEUR", "kraken")).toBe("cotation EUR ≠ USD, niveaux masqués");
+  });
+});
+
+describe("lecture des liquidations sur le prix", () => {
+  it("garde le même contraste à part égale du maximum, en milliers comme en millions", () => {
+    expect(intensiteLog(50_000, 5_000_000)).toBeCloseTo(intensiteLog(1, 100));
+    expect(intensiteLog(50_000, 5_000_000)).toBeLessThan(0.3);
+  });
+
+  it("signale la cellule approximative et conserve ses deux côtés", () => {
+    const grille = construireGrille([
+      ev({ time: 3000, price: 150, usd: 80, side: "long", approx: true }),
+      ev({ time: 4000, price: 150, usd: 20, side: "short" }),
+      ev({ time: 5000, price: 125, usd: 30, side: "short" }),
+    ], [candle({ time: 0, close: 100 })], 0, 1)!;
+    expect(grille.cells.get("0:1500")).toMatchObject({ approx: true, longUsd: 80, shortUsd: 20 });
+    expect(grille.cells.get("0:1250")?.approx).toBeUndefined();
+  });
+});
+
+describe("Pics de liquidations", () => {
+  function grille(totaux: number[]): LiqGrid {
+    const cellules = totaux.map((longUsd, candleTime) => ({
+      candleTime, bucketIdx: candleTime, longUsd, shortUsd: 0, count: 1,
+    }));
+    return { taille: 1, cells: new Map(cellules.map(c => [`${c.candleTime}:${c.bucketIdx}`, c])), maxUsd: Math.max(...totaux) };
+  }
+  const pixel = (c: { candleTime: number }) => ({ x: c.candleTime * 60, y: 100 });
+
+  it("ignore le hors-écran, garde le seuil de 5 % du maximum visible et préserve profil et totaux", () => {
+    const source = grille([1, 5, 100, 4.99, 1e9]);
+    const avant = profilParPrix(source);
+    const pics = selectionPics(trierCellules(source), 900, c => c.candleTime === 4 ? null : pixel(c));
+    expect(pics.map(p => p.cellule.longUsd)).toEqual([100, 5]);
+    expect(profilParPrix(source)).toEqual(avant);
+    expect(source.cells.size).toBe(5);
+    expect(selectionPics(trierCellules(source), 900, () => null)).toEqual([]);
+  });
+
+  it("privilégie le plus gros même en cas de collision, puis limite les cercles selon la largeur", () => {
+    const cellules = trierCellules(grille([2, 6, 10, 9, 8, 7, 5]));
+    const voisins = selectionPics(cellules, 990, c => ({ x: c.candleTime, y: 100 }));
+    expect(voisins.map(v => v.cellule.longUsd)).toEqual([10]);
+    expect(selectionPics(cellules, 990, pixel).length).toBeGreaterThan(selectionPics(cellules, 250, pixel).length);
+  });
+
+  it("ne retient qu’une seule tranche par bougie, sans additionner les tranches", () => {
+    const cellules = trierCellules(grille([70, 20, 50, 10])).map(c => ({ ...c, candleTime: 0 }));
+    const pics = selectionPics(cellules, 900, c => ({ x: 0, y: c.bucketIdx * 60 }));
+    expect(pics.map(p => p.cellule.longUsd)).toEqual([70]);
+  });
+
+  it("annonce le total de la case et la part dominante, neutralise les égalités", () => {
+    expect(titrePic({ longUsd: 750_000, shortUsd: 250_000 })).toBe("$1.00M · 75 % longs");
+    expect(titrePic({ longUsd: 500, shortUsd: 500 })).toBe("$1.00K · 50 / 50");
+    expect(titrePic({ longUsd: 1, shortUsd: 999 })).toBe("$1.00K · > 99 % shorts");
+    expect(titrePic({ longUsd: 0, shortUsd: 300, approx: true })).toBe("≈ $300.00 · shorts");
+  });
+
+  it("transmet la qualité des prix du relevé au cumul", () => {
+    const profil = profilParPrix(construireGrille([
+      ev({ time: 0, price: 100, usd: 30, side: "long", approx: true }),
+      ev({ time: 61000, price: 100, usd: 40, side: "short", venue: "okx" }),
+    ], [candle({ time: 0, close: 100 }), candle({ time: 60_000, close: 100 })], 0, 2)!);
+    expect([...profil.values()]).toEqual([{ longUsd: 30, shortUsd: 40, approx: true, faillite: true }]);
+  });
+});
+
+describe("cache de regroupement des liquidations", () => {
+  it("réutilise la grille au changement du dernier cours, invalide toute autre grille temporelle y compris la prochaine ouverture", () => {
+    const bougies = [0, 60, 120, 180].map(time => candle({ time, close: 100 }));
+    const dates = [60, 120, 180];
+    expect(memesBougies(dates, bougies, 1, 3)).toBe(true);
+    expect(memesBougies(dates, bougies, 1, 4)).toBe(false);
+    expect(memesBougies([60, 125, 180], bougies, 1, 3)).toBe(false);
+    expect(memesBougies([60, 120, 185], bougies, 1, 3)).toBe(false);
+    expect(memesBougies([60, 120, 180, undefined], bougies, 1, 4)).toBe(true);
   });
 });

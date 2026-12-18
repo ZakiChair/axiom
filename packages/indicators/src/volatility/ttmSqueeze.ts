@@ -77,7 +77,7 @@ export const ttmSqueeze: IndicatorDef = {
     { key: "multKC", name: "Multiplicateur KC", type: "number", default: 1.5, min: 0.5, max: 5 },
   ],
   outputs: [
-    { key: "on", name: "Squeeze ON", style: "histogram" },
+    { key: "on", name: "Squeeze ON", style: "histogram", masquee: true },
     { key: "mom", name: "Momentum", style: "histogram" },
   ],
   precision: 4,

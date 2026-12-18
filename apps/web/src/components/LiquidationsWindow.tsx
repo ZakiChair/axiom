@@ -9,25 +9,26 @@
  *  • « Futures » (commande FUT) — lecture ponctuelle de Hyperliquid par actif, isolée
  *    du marché du graphe et du flux multi-places.
  *  • « Live » — totaux/stats sur FENÊTRE GLISSANTE (5m/1h/24h), barre de dominance,
- *    mini-histogramme temporel (shorts ↑ / longs ↓), et le feed des ~60 dernières liq du
- *    buffer avec hiérarchie de magnitude (barre de fond log, ≥ $1M en gras) ; les
+ *    histogramme par temps ou prix (shorts ↑ / longs ↓), et le feed des ~60 dernières liq du
+ *    buffer avec hiérarchie de magnitude (barre de montant linéaire, ≥ $1M en gras) ; les
  *    cascades (liq consécutives de même côté espacées de < 2 s) y sont GROUPÉES en une
  *    ligne « ×N » cliquable qui déplie/replie le détail (cf. grouperCascades) ; un clic
  *    sur une ligne simple ou de détail navigue le graphe vers la liquidation (heatmap
  *    allumée au besoin, recentrage + flash de la bande de prix — cf. voirSurGraphe) ;
  *  • « Historique » — lecture PONCTUELLE de l'historique persistant du daemon axiomd
- *    (SQLite, rétention 30 j) sur 1h/24h/7j/30j : totaux, dominance, histogramme
+ *    (SQLite, 30 j par défaut) sur 1h/24h/7j/30j : totaux, dominance, histogramme
  *    48 buckets, top 10 des plus grosses liq. Replis honnêtes (daemon absent vs fenêtre
  *    vide) et cache module-level 60 s par (symbole, fenêtre) — pas de refetch en boucle.
  *
  * Les événements `approx` (seed Coinalyze) sont EXCLUS de la fenêtre : prix approximés
  * par bougie, pas des liquidations individuelles — ils restent réservés à la heatmap.
- * Aucune donnée haute fréquence dans le state React : seule la révision du store
- * (throttlée ~500 ms) et une horloge lente y transitent ; les événements sont lus à la
- * volée dans le store vanilla. Rendu par FloatingWindow (frame fournie par App.tsx).
+ * Les phases de chargement, la révision du store limitée à une mise à jour toutes les 500 ms
+ * et une horloge lente pilotent React. Les événements sont lus à la volée dans le store vanilla.
+ * Rendu par FloatingWindow (cadre fourni par App.tsx).
  */
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
+import { useClotures } from "./useClotures";
 import { marketStore } from "../store/market";
 import { liquidationsUiStore, type OngletLiq } from "../store/futuresHlUi";
 import { okxCouvre } from "../data/liquidations";
@@ -50,11 +51,8 @@ import { histLiqParHeure } from "../data/referentiels";
 import { referentiel, type PointSerie } from "../lib/referentiel";
 import { IS_VERCEL } from "../lib/deployment";
 import {
-  EnTeteFenetre,
   Vide,
   NoteSource,
-  TuileStat,
-  Badge,
   Chargement,
   Onglets,
   RefBadge,
@@ -62,17 +60,14 @@ import {
   CLASSES_SEGMENT_CONTENEUR,
   classesSegmentItem,
   BoutonBascule,
-  Fraicheur,
   Unusable,
-  type TonBadge,
 } from "./ui";
 import {
   formatUsd,
+  formatAge,
   formatHeure,
   formatHeureMinute,
   formatDateHeure,
-  formatPrice,
-  formatPourcentage,
 } from "../lib/format";
 import {
   bucketsTemporels,
@@ -82,12 +77,14 @@ import {
   grouperCascades,
   libelleCollecteHeat,
   libelleSourceHl,
-  magnitudeRelative,
   statsLiquidations,
   topLiquidations,
-  type BucketTemporel,
+  type StatsLiquidations,
   type GroupeCascade,
 } from "./liquidationsWindow.util";
+import { LiquidationsLecture, prixLiq } from "./LiquidationsLecture";
+import "./LiquidationsWindow.css";
+import { DensiteLiquidations } from "./DensiteLiquidations";
 import { raisonLiqSansPerp } from "./sansPerp.util";
 
 /** Nombre max de liquidations affichées dans le feed (dernières du buffer). */
@@ -114,20 +111,12 @@ const FENETRE_MS: Record<FenetreId, number> = {
   "24h": 24 * 60 * 60_000,
 };
 
-/** Présentation d'une venue : libellé court/long + ton du Badge (teintes distinctes). */
-const VENUES: Record<string, { court: string; long: string; ton: TonBadge }> = {
-  bybit: { court: "BYB", long: "Bybit", ton: "accent" },
-  okx: { court: "OKX", long: "OKX", ton: "neutre" },
-  hyperliquid: { court: "HL", long: "Hyperliquid", ton: "up" },
+const VENUES: Record<string, string> = {
+  bybit: "Bybit",
+  okx: "OKX",
+  binance: "Binance",
+  hyperliquid: "Hyperliquid",
 };
-
-/** Présentation d'une venue, avec repli générique (venues inconnues du daemon). */
-function venueInfo(venue: string): { court: string; long: string; ton: TonBadge } {
-  return VENUES[venue] ?? { court: venue.slice(0, 3).toUpperCase(), long: venue, ton: "neutre" };
-}
-
-/** Grille partagée en-tête/lignes du feed (colonnes alignées). */
-const GRILLE_FEED = "grid grid-cols-[60px_52px_42px_1fr_88px] items-center gap-2";
 
 /**
  * Lien feed→chart : navigue le graphe vers une liquidation du feed — allume la heatmap si
@@ -163,7 +152,7 @@ function ToggleChart() {
         Sur le graphe
       </BoutonBascule>
       {actif && footprintActif && (
-        <p className="text-[10px] text-text-dim">Heatmap atténuée : footprint actif.</p>
+        <p className="text-xs text-text-dim">Carte atténuée avec le footprint actif.</p>
       )}
     </>
   );
@@ -172,7 +161,7 @@ function ToggleChart() {
 /** Modes de coloration des cellules de la heatmap (segmented compact pour l'en-tête). */
 const MODES_HEATMAP: ReadonlyArray<{ id: LiqHeatMode; label: string; title: string }> = [
   { id: "intensite", label: "Intensité", title: "Cellules colorées par intensité totale (rampe viridis, échelle log)" },
-  { id: "dominance", label: "L-S", title: "Cellules teintées par dominance long/short (longs = teinte baissière, shorts = haussière)" },
+  { id: "dominance", label: "Par côté", title: "Cellules teintées par dominance long/short (longs = teinte baissière, shorts = haussière)" },
 ];
 
 /**
@@ -273,7 +262,7 @@ function CollecteHeatmapHl({ now }: { now: number }) {
   }
   const actif = collecte?.actif ?? false;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-text-dim">
+    <div className="liq-actions text-text-dim">
       <span>{libelleCollecteHeat(collecte, nbInstantanes, couverture, now)}</span>
       <BoutonBascule
         actif={actif}
@@ -312,35 +301,39 @@ function ReglagesLiq() {
   if (!heatActif && !estActif) return null;
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-2">
-      <span className="text-[10px] uppercase tracking-wider text-text-dim">Réglages</span>
-
+    <div className="liq-actions">
       {/* Leviers du modèle estimé : cases cochables, dernier coché non-décochable. */}
-      <div role="group" aria-label="Leviers du modèle de niveaux estimés" className={CLASSES_SEGMENT_CONTENEUR}>
-        {LEVIERS.map((L) => {
-          const coche = leviers.includes(L);
-          const verrou = coche && leviers.length === 1; // dernier coché : non-décochable
-          return (
-            <button
-              key={L}
-              type="button"
-              onClick={() => basculerLevier(L)}
-              aria-pressed={coche}
-              disabled={verrou}
-              title={
-                verrou
-                  ? `Levier ×${L} — au moins un levier doit rester coché`
-                  : `${coche ? "Retirer" : "Inclure"} le levier ×${L} du modèle de niveaux estimés`
-              }
-              className={`${classesSegmentItem(coche)} ${verrou ? "cursor-not-allowed" : ""}`}
-            >
-              ×{L}
-            </button>
-          );
-        })}
-      </div>
+      {estActif && (
+        <>
+          <span>Levier</span>
+          <div role="group" aria-label="Leviers du modèle de niveaux estimés" className={CLASSES_SEGMENT_CONTENEUR}>
+            {LEVIERS.map((L) => {
+              const coche = leviers.includes(L);
+              const verrou = coche && leviers.length === 1; // dernier coché : non-décochable
+              return (
+                <button
+                  key={L}
+                  type="button"
+                  onClick={() => basculerLevier(L)}
+                  aria-pressed={coche}
+                  disabled={verrou}
+                  title={
+                    verrou
+                      ? `Levier ×${L} — au moins un levier doit rester coché`
+                      : `${coche ? "Retirer" : "Inclure"} le levier ×${L} du modèle de niveaux estimés`
+                  }
+                  className={`${classesSegmentItem(coche)} ${verrou ? "cursor-not-allowed" : ""}`}
+                >
+                  ×{L}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       {/* Granularité des buckets de prix (facteur de tailleBucket). */}
+      <span>Pas de prix</span>
       <SegmenteCompact
         options={GRANULARITES}
         actif={granularite}
@@ -369,144 +362,71 @@ function SelecteurFenetre({
   );
 }
 
-/**
- * Mini-histogramme temporel de la fenêtre : shorts vers le HAUT (teinte --up, rachats
- * forcés), longs vers le BAS (teinte --down, ventes forcées), zéro central. Hauteurs
- * relatives au plus gros bucket. Rien si la fenêtre est vide.
- */
-function Histogramme({ buckets }: { buckets: BucketTemporel[] }) {
-  let max = 0;
-  for (const b of buckets) max = Math.max(max, b.longUsd, b.shortUsd);
-  if (max <= 0) return null;
+function EnteteLignes() {
   return (
-    <div
-      className="mt-3 flex h-14 items-stretch gap-px"
-      title="Liquidations par tranche de temps — shorts vers le haut, longs vers le bas"
-    >
-      {buckets.map((b) => (
-        <div key={b.t} className="flex min-w-0 flex-1 flex-col">
-          <div className="flex flex-1 items-end border-b border-border/60">
-            <div
-              className="w-full"
-              style={{ height: `${(b.shortUsd / max) * 100}%`, background: "var(--up)" }}
-            />
-          </div>
-          <div className="flex flex-1 items-start">
-            <div
-              className="w-full"
-              style={{ height: `${(b.longUsd / max) * 100}%`, background: "var(--down)" }}
-            />
-          </div>
-        </div>
-      ))}
+    <div className="liq-ligne liq-entete">
+      <span>Heure locale</span>
+      <span>Plateforme</span>
+      <span>Position</span>
+      <span>Montant</span>
+      <span>Prix publié ($)</span>
     </div>
   );
 }
 
-/**
- * Ligne du feed : barre de fond proportionnelle à la magnitude LOG de la liquidation
- * (teinte du côté), montant en gras dès SEUIL_GRAS_USD. L'opacité passe par une classe
- * séparée (`opacity-15`) : les modificateurs slash (bg-down/15) ne sont PAS générés sur
- * les tokens var() par le Tailwind du repo. CLIQUABLE (événements isolés ET lignes de
- * détail dépliées d'un groupe) : navigue le graphe vers la liquidation (cf. voirSurGraphe).
- */
-function LigneFeed({ ev, maxUsd }: { ev: LiqEvent; maxUsd: number }) {
-  const venue = venueInfo(ev.venue);
-  const grosse = ev.usd >= SEUIL_GRAS_USD;
-  const part = magnitudeRelative(ev.usd, maxUsd);
+/** La largeur colorée suit le montant de façon linéaire, sur sa propre colonne. */
+function Montant({ usd, maxUsd, side }: { usd: number; maxUsd: number; side: LiqEvent["side"] }) {
   return (
-    <button
-      type="button"
-      onClick={() => voirSurGraphe(ev)}
-      title="Voir sur le graphe"
-      className="relative block w-full cursor-pointer border-b border-border/40 text-left transition hover:bg-bg"
-    >
-      <div
-        className={`absolute inset-y-0 left-0 opacity-15 ${ev.side === "long" ? "bg-down" : "bg-up"}`}
-        style={{ width: `${part * 100}%` }}
-      />
-      <div className={`relative py-1 text-xs ${GRILLE_FEED}`}>
-        <span className="tabular-nums text-text-dim">{formatHeure(ev.time)}</span>
-        <Badge ton={venue.ton} title={venue.long}>
-          {venue.court}
-        </Badge>
-        <span className={`font-medium ${ev.side === "long" ? "text-down" : "text-up"}`}>
-          {ev.side === "long" ? "Long" : "Short"}
-        </span>
-        <span className={`text-right tabular-nums text-text ${grosse ? "font-bold" : ""}`}>
-          {formatUsd(ev.usd)}
-        </span>
-        <span className="text-right tabular-nums text-text-dim">{formatPrice(ev.price)}</span>
-      </div>
-    </button>
+    <span className={usd >= SEUIL_GRAS_USD ? "font-bold" : "font-medium"}>
+      {formatUsd(usd)}
+      <span className="liq-jauge" aria-hidden>
+        <span className={side === "long" ? "bg-down" : "bg-up"}
+          style={{ width: (maxUsd > 0 ? 100 * Math.min(1, usd / maxUsd) : 0) + "%" }} />
+      </span>
+    </span>
   );
 }
 
-/**
- * Ligne de GROUPE du feed (cascade) : « ×N » + côté, SOMME notionnelle (gras dès
- * SEUIL_GRAS_USD), fourchette de prix, venues cumulées (badges) et barre de fond de
- * magnitude calculée sur la somme. CLIQUABLE : déplie/replie les lignes détail en
- * dessous (état porté par le parent, clé `debut-side`). Heure compacte HH:MM (du plus
- * récent événement) pour laisser la place au chevron dans la colonne.
- */
-function LigneGroupe({
-  g,
-  maxUsd,
-  ouvert,
-  onToggle,
-}: {
+function Plateforme({ venue }: { venue: string }) {
+  return <span>{VENUES[venue] ?? venue}</span>;
+}
+
+/** Un relevé du fil ouvre le graphique. Le classement de l’historique reste en consultation. */
+function LigneFeed({ ev, maxUsd, historique = false }: { ev: LiqEvent; maxUsd: number; historique?: boolean }) {
+  const ligne = (
+    <>
+      <span title={formatDateHeure(ev.time)}>{historique ? formatDateHeure(ev.time) : formatHeure(ev.time)}</span>
+      <span><Plateforme venue={ev.venue} /></span>
+      <span className={ev.side === "long" ? "text-down" : "text-up"}>{ev.side === "long" ? "Long" : "Short"}</span>
+      <Montant usd={ev.usd} maxUsd={maxUsd} side={ev.side} />
+      <span>{prixLiq(ev.price)}</span>
+    </>
+  );
+  return historique ? <div className="liq-ligne">{ligne}</div> : (
+    <button type="button" onClick={() => voirSurGraphe(ev)} title="Voir sur le graphe" className="liq-ligne">{ligne}</button>
+  );
+}
+
+function LigneGroupe({ g, maxUsd, ouvert, onToggle }: {
   g: GroupeCascade;
   maxUsd: number;
   ouvert: boolean;
   onToggle: () => void;
 }) {
-  const grosse = g.sommeUsd >= SEUIL_GRAS_USD;
-  const part = magnitudeRelative(g.sommeUsd, maxUsd);
   return (
     <>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={ouvert}
-        title={`Cascade ${g.side} ×${g.events.length} — cliquer pour ${ouvert ? "replier" : "déplier"} le détail`}
-        className="relative block w-full border-b border-border/40 text-left transition hover:bg-bg"
-      >
-        <div
-          className={`absolute inset-y-0 left-0 opacity-15 ${g.side === "long" ? "bg-down" : "bg-up"}`}
-          style={{ width: `${part * 100}%` }}
-        />
-        <div className={`relative py-1 text-xs ${GRILLE_FEED}`}>
-          <span className="tabular-nums text-text-dim">
-            <span aria-hidden className="mr-1 inline-block w-2 text-[9px]">
-              {ouvert ? "▾" : "▸"}
-            </span>
-            {formatHeureMinute(g.fin)}
-          </span>
-          <span className="flex flex-wrap items-center gap-0.5">
-            {g.venues.map((venue) => {
-              const info = venueInfo(venue);
-              return (
-                <Badge key={venue} ton={info.ton} title={info.long}>
-                  {info.court}
-                </Badge>
-              );
-            })}
-          </span>
-          <span className={`font-medium ${g.side === "long" ? "text-down" : "text-up"}`}>
-            {g.side === "long" ? "Long" : "Short"}
-          </span>
-          <span className={`text-right tabular-nums text-text ${grosse ? "font-bold" : ""}`}>
-            ×{g.events.length} · {formatUsd(g.sommeUsd)}
-          </span>
-          <span className="text-right text-[10px] tabular-nums text-text-dim">
-            {g.prixMin === g.prixMax
-              ? formatPrice(g.prixMin)
-              : `${formatPrice(g.prixMin)}–${formatPrice(g.prixMax)}`}
-          </span>
-        </div>
+      <button type="button" onClick={onToggle} aria-expanded={ouvert} className="liq-ligne liq-groupe"
+        title={`Cascade ${g.side} ×${g.events.length} — cliquer pour ${ouvert ? "replier" : "déplier"} le détail`}>
+        <span><span aria-hidden>{ouvert ? "▾" : "▸"} </span>{formatHeureMinute(g.fin)}</span>
+        <span>{g.venues.map(venue => <Plateforme key={venue} venue={venue} />)}</span>
+        <span className={g.side === "long" ? "text-down" : "text-up"}>
+          {g.side === "long" ? "Long" : "Short"} ×{g.events.length}
+        </span>
+        <Montant usd={g.sommeUsd} maxUsd={maxUsd} side={g.side} />
+        <span>{prixLiq(g.prixMin)}{g.prixMax !== g.prixMin && <> – <wbr />{prixLiq(g.prixMax)}</>}</span>
       </button>
       {ouvert && (
-        <div className="border-l-2 border-border pl-1">
+        <div className="border-l-2 border-accent pl-1">
           {g.events.map((ev) => (
             <LigneFeed key={`${ev.time}-${ev.venue}-${ev.price}-${ev.qty}`} ev={ev} maxUsd={maxUsd} />
           ))}
@@ -516,14 +436,39 @@ function LigneGroupe({
   );
 }
 
+/** Les totaux ne couvrent que les messages effectivement reçus. */
+function Sources({ stats, children }: { stats: StatsLiquidations; children: ReactNode }) {
+  const venues = Object.entries(stats.parVenue).sort((a, b) => b[1].usd - a[1].usd);
+  return (
+    <details className="liq-details">
+      <summary>Sources partielles{venues.length > 0 && ` · ${venues.length} plateforme${venues.length > 1 ? "s" : ""}`}</summary>
+      <div>
+        {venues.map(([venue, valeur]) => (
+          <div className="liq-source" key={venue}>
+            <Plateforme venue={venue} /><b>{formatUsd(valeur.usd)}</b><span>× {valeur.nb}</span>
+          </div>
+        ))}
+        {children}
+        <p>Bybit et OKX publient le prix de faillite. Le flux OKX est partiel. Une interruption de collecte peut expliquer l’absence de relevés.</p>
+      </div>
+    </details>
+  );
+}
+
 /** Onglet « Live » : TOUT le contenu temps réel de la fenêtre (source : liqEventsStore). */
 function ContenuLive() {
   const symbol = useStore(marketStore, (s) => s.symbol);
   const exchange = useStore(marketStore, (s) => s.exchange);
   // Série sans marché perp (STABLE.D, SPY…) : le flux n'est pas ouvert, rien n'arrivera.
   const raisonSansPerp = raisonLiqSansPerp(exchange, symbol);
+  const clotures = useClotures(exchange, symbol);
   const [fenetre, setFenetre] = useState<FenetreId>("1h");
-  // Révision du buffer, throttlée : SEULE trace du flux dans le state React (un entier).
+  // Afficher le premier lot puis le bilan complet sans attendre la prochaine
+  // révision throttlée. La phase est stable pendant les mises à jour du flux.
+  const phase = useStore(liqEventsStore, s => !s.chargement ? "termine" : s.events.length ? "partiel" : "initial");
+  const historiqueIncomplet = useStore(liqEventsStore, s => s.historiqueIncomplet) && raisonSansPerp === null;
+  const chargement = phase !== "termine" && raisonSansPerp === null;
+  const raisonArchive = "Impossible de charger toute l’archive antérieure à la dernière heure. Les totaux couvrent uniquement les relevés disponibles.";
   const [rev, setRev] = useState(() => liqEventsStore.getState().rev);
   // Horloge lente : force un recalcul périodique pour faire glisser la fenêtre.
   const [horloge, setHorloge] = useState(0);
@@ -551,12 +496,13 @@ function ContenuLive() {
     return () => clearInterval(timer);
   }, []);
 
-  const { stats, buckets, feed, feedMaxUsd, derniereMajTs, libelleHl } = useMemo(() => {
+  const { stats, buckets, feed, feedMaxUsd, derniereMajTs, nowMs, filtres, couverte } = useMemo(() => {
     const nowMs = Date.now();
     const depuisMs = nowMs - FENETRE_MS[fenetre];
     // Événements RÉELS uniquement : le seed Coinalyze (approx) est réservé à la heatmap.
-    const reels = liqEventsStore.getState().events.filter((ev) => ev.approx !== true);
+    const reels = liqEventsStore.getState().events.filter((ev) => ev.approx !== true && ev.time <= nowMs);
     const filtres = filtrerFenetre(reels, depuisMs);
+    const couverte = couvreFenetre(reels, FENETRE_MS[fenetre], nowMs);
     const stats = statsLiquidations(filtres);
     const buckets = bucketsTemporels(filtres, depuisMs, nowMs, N_BUCKETS);
     // Feed : les MAX_FEED dernières liq du buffer (indépendant de la fenêtre choisie),
@@ -571,12 +517,12 @@ function ContenuLive() {
     // Horodatage du dernier événement réel du buffer (`reels` est chronologique croissant) —
     // aucun nouvel abonnement : dérivé du même tableau que les stats.
     const derniereMajTs = reels[reels.length - 1]?.time ?? null;
-    // Honnêteté de la source Hyperliquid (partielle, différée) — santé SYNCHRONE de la
-    // dernière sonde /health, aucun appel réseau supplémentaire.
-    const libelleHl = libelleSourceHl(santeLiquidationsDaemon(), nowMs);
-    return { stats, buckets, feed, feedMaxUsd, derniereMajTs, libelleHl };
-    // `rev` et `horloge` pilotent le recalcul (le store vanilla mute hors React).
-  }, [rev, horloge, fenetre, symbol]);
+    return { stats, buckets, feed, feedMaxUsd, derniereMajTs, nowMs, filtres, couverte };
+  }, [rev, horloge, fenetre, symbol, phase]);
+
+  // Dernière sonde /health en mémoire. Ne pas annoncer de collecteur local sur Vercel.
+  const sante = IS_VERCEL || raisonSansPerp !== null ? null : santeLiquidationsDaemon();
+  const libelleHl = libelleSourceHl(sante, nowMs);
 
   // Baseline : USD liquidé/heure sur 30 j (daemon). Null si daemon absent → pas de badge.
   const [serieHeure, setSerieHeure] = useState<PointSerie[] | null>(null);
@@ -592,15 +538,15 @@ function ContenuLive() {
   }, [symbol]);
 
   const baseline = useMemo(() => {
-    if (serieHeure === null) return null;
+    if (serieHeure === null || chargement || historiqueIncomplet) return null;
     const nowMs = Date.now();
-    const reels = liqEventsStore.getState().events.filter((ev) => ev.approx !== true);
+    const reels = liqEventsStore.getState().events.filter((ev) => ev.approx !== true && ev.time <= nowMs);
     // Tant que le flux ne couvre pas une heure pleine, `total1h` sous-estime (fenêtre
     // partielle) et lirait « calme » à tort → pas de baseline.
     if (!couvreFenetre(reels, 3_600_000, nowMs)) return null;
     const total1h = statsLiquidations(filtrerFenetre(reels, nowMs - 3_600_000)).total;
     return { total1h, ref: referentiel(serieHeure, total1h, nowMs) };
-  }, [serieHeure, rev, horloge, symbol]);
+  }, [serieHeure, rev, horloge, symbol, chargement, historiqueIncomplet]);
 
   /** Déplie/replie un groupe cascade du feed (clé `debut-side`). */
   const basculerGroupe = (cle: string): void => {
@@ -611,155 +557,97 @@ function ContenuLive() {
     });
   };
 
-  const partLongPct = stats.partLong === null ? null : stats.partLong * 100;
-  // Répartition venues triée par notionnel décroissant (ordre d'affichage stable).
-  const venues = Object.entries(stats.parVenue).sort((a, b) => b[1].usd - a[1].usd);
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Contrôles sur leur propre rangée (wrap) : 4 contrôles dans `actions` de l'en-tête
-          écrasaient le titre à la largeur par défaut de la fenêtre (460 px). */}
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-4 pt-2">
+    <div className="liq-contenu">
+      <div className="liq-flex liq-marche">
+        <strong>{symbol}</strong>
         <SelecteurFenetre fenetre={fenetre} onChange={setFenetre} />
+        {historiqueIncomplet
+          ? <span role="status" className="text-xs text-warn" title={raisonArchive}>Historique partiel<small className="sr-only">. {raisonArchive}</small></span>
+          : chargement
+          ? <span role="status" className="text-text-dim" title="Les montants sont provisoires pendant le chargement.">Historique en cours…</span>
+          : derniereMajTs !== null && <span className="text-text-dim"><span>Dernière liquidation </span>{formatAge(derniereMajTs, nowMs)}</span>}
+      </div>
+
+      {clotures.fiche}
+      {raisonSansPerp !== null ? (
+        <Unusable raison={raisonSansPerp} />
+      ) : stats.nb === 0 && historiqueIncomplet ? (
+        <Vide>Aucun relevé disponible sur cette période. La lecture de l’archive a échoué.</Vide>
+      ) : stats.nb === 0 && chargement ? (
+        <Vide>Chargement des liquidations…</Vide>
+      ) : stats.nb === 0 ? (
+        <Vide>{feed.length === 0
+          ? "En attente de liquidations…"
+          : "Aucune liquidation observée sur la période choisie."}</Vide>
+      ) : (
+        <>
+          {!chargement && !historiqueIncomplet && !couverte && <p className="text-warn">Période partielle · premier relevé après le début de la fenêtre.</p>}
+          <LiquidationsLecture key={symbol + fenetre} stats={stats} events={filtres} buckets={buckets} fin={nowMs} />
+        </>
+      )}
+
+      <div className="liq-options">
         <ToggleChart />
-        <SelecteurMode />
-        <ToggleBulles />
-        <ToggleEstimes />
+        {clotures.disponible && (
+          <BoutonBascule actif={clotures.ouvert} aria-label="Clôtures hors liquidation"
+            title="Shorts et longs clôturés hors liquidation sur Hyperliquid"
+            onClick={e => clotures.basculer(e.currentTarget)}>Clôtures</BoutonBascule>
+        )}
+        <details className="liq-details">
+          <summary>Réglages du graphique</summary>
+          <div>
+            <div className="liq-actions">
+              {raisonSansPerp === null && <DensiteLiquidations />}
+              <SelecteurMode />
+              <ToggleBulles />
+              <ToggleEstimes />
+            </div>
+            <ReglagesLiq />
+            <p>« Pics » retient au plus une tranche de prix par bougie parmi les plus gros montants visibles. « Détail » affiche toutes les cases. Les totaux et le profil par prix restent identiques.</p>
+            <p>« Niveaux estimés » simule des seuils selon le levier et l’intérêt ouvert. La collecte Hyperliquid suit séparément les seuils publiés pour un échantillon de positions.</p>
+            <CollecteHeatmapHl now={nowMs} />
+          </div>
+        </details>
+        <Sources stats={stats}>
+          {baseline && (
+            <div className="liq-actions">
+              <span>Dernière heure · {formatUsd(baseline.total1h)}</span>
+              <RefBadge referentiel={baseline.ref} sens="hausse-chaud" />
+            </div>
+          )}
+          {raisonSansPerp === null && <p>En direct · {okxCouvre(symbol) ? "Bybit et OKX" : "Bybit"}.</p>}
+          {IS_VERCEL && <p>Sur Vercel, les collecteurs locaux et leur historique sont indisponibles.</p>}
+          {libelleHl && <p>{libelleHl}</p>}
+          {sante?.venues.binance?.actif && <p>Binance USD-M · collecte locale partielle sur les paires configurées, au plus un relevé par seconde et par paire. Actualisation toutes les 30 s.</p>}
+        </Sources>
       </div>
 
-      {/* Ligne « Réglages » (leviers estimés + granularité), sous les toggles ; masquée si
-          aucune couche liquidations n'est active. */}
-      <ReglagesLiq />
-
-      {/* Bloc totaux/stats FIXE (seul le feed défile). Fenêtre glissante sélectionnée. */}
-      <div className="shrink-0 px-4 pt-4">
-        {/* Fraîcheur = horodatage du dernier événement RÉEL du buffer (aucun nouvel
-            abonnement : dérivé du même tableau `reels` que les stats ci-dessous). */}
-        <div className="mb-1 flex justify-end text-[10px] text-text-dim">
-          <Fraicheur loading={false} majTs={derniereMajTs} />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <TuileStat disposition="inline" label={`Longs liquidés (${fenetre})`} valeur={formatUsd(stats.longUsd)} couleur="var(--down)" />
-          <TuileStat disposition="inline" label={`Shorts liquidés (${fenetre})`} valeur={formatUsd(stats.shortUsd)} couleur="var(--up)" />
-        </div>
-
-        {/* Baseline USD/heure vs 30 j (daemon) : rien si le daemon est absent. */}
-        {baseline !== null && (
-          <div className="mt-2 flex items-center gap-2 text-[11px] tabular-nums text-text-dim">
-            <span>1 h : {formatUsd(baseline.total1h)}</span>
-            <RefBadge referentiel={baseline.ref} sens="hausse-chaud" />
+      {feed.length > 0 && (
+        <>
+          <div className="liq-flex liq-titre">
+            <h3>Dernières liquidations</h3>
+            <span>Jusqu’à {MAX_FEED} événements · toutes périodes</span>
           </div>
-        )}
-
-        {/* Barre de dominance long/short (part du notionnel de la fenêtre). */}
-        {partLongPct !== null && (
-          <div className="mt-3">
-            <div className="flex h-2 overflow-hidden rounded bg-surface">
-              <div className="bg-down" style={{ width: `${partLongPct}%` }} />
-              <div className="flex-1 bg-up" />
-            </div>
-            <div className="mt-1 flex justify-between text-[10px] text-text-dim">
-              <span>Longs {formatPourcentage(partLongPct)}</span>
-              <span>Shorts {formatPourcentage(100 - partLongPct)}</span>
-            </div>
-          </div>
-        )}
-
-        {/* Ligne de stats compacte : nb · max · répartition par venue. */}
-        {stats.nb > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-text-dim">
-            <span className="tabular-nums">{stats.nb} liq</span>
-            <span className="tabular-nums">max {formatUsd(stats.maxUsd)}</span>
-            {venues.map(([venue, v]) => {
-              const info = venueInfo(venue);
-              return (
-                <span key={venue} className="flex items-center gap-1">
-                  <Badge ton={info.ton} title={info.long}>
-                    {info.court}
-                  </Badge>
-                  <span className="tabular-nums">
-                    {formatUsd(v.usd)} · {v.nb}
-                  </span>
-                </span>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Honnêteté de la source Hyperliquid (partielle, minage daemon, ≤ 30 s). */}
-        {libelleHl !== null && (
-          <div className="mt-2 text-[10px] text-text-dim">{libelleHl}</div>
-        )}
-
-        {/* Collecte heatmap HL (instantanés daemon) : état mesuré + bascule drapeau. */}
-        <CollecteHeatmapHl now={Date.now()} />
-
-        <Histogramme buckets={buckets} />
-      </div>
-
-      {/* Feed des dernières liquidations du buffer (scrollable, en-tête sticky). */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">
-        <div className="mb-1 text-[10px] uppercase tracking-wider text-text-dim">
-          Dernières liquidations ({MAX_FEED} max · indépendant de la fenêtre 5m/1h/24h)
-        </div>
-        {feed.length === 0 ? (
-          raisonSansPerp !== null ? (
-            <Unusable raison={raisonSansPerp} />
-          ) : (
-            <Vide>
-              En attente de liquidations… (flux live ; l'historique local — daemon/navigateur —
-              se charge automatiquement s'il existe)
-            </Vide>
-          )
-        ) : (
-          <div className="axiom-liquidations-table text-xs">
-            <div
-              className={`sticky top-0 z-10 border-b border-border bg-surface pb-1 text-[10px] uppercase tracking-wider text-text-dim ${GRILLE_FEED}`}
-            >
-              <span>Heure</span>
-              <span>Venue</span>
-              <span>Côté</span>
-              <span className="text-right">Notionnel</span>
-              <span className="text-right">Prix</span>
-            </div>
-            {feed.map((item) => {
+          <div className="liq-table">
+            <EnteteLignes />
+            {feed.map(item => {
               if (item.type === "seul") {
                 const { ev } = item;
-                return (
-                  <LigneFeed
-                    key={`${ev.time}-${ev.venue}-${ev.price}-${ev.qty}`}
-                    ev={ev}
-                    maxUsd={feedMaxUsd}
-                  />
-                );
+                return <LigneFeed key={`${ev.time}-${ev.venue}-${ev.price}-${ev.qty}`} ev={ev} maxUsd={feedMaxUsd} />;
               }
               const cle = `${item.debut}-${item.side}`;
               return (
-                <LigneGroupe
-                  key={cle}
-                  g={item}
-                  maxUsd={feedMaxUsd}
-                  ouvert={deplies.has(cle)}
-                  onToggle={() => basculerGroupe(cle)}
-                />
+                <LigneGroupe key={cle} g={item} maxUsd={feedMaxUsd}
+                  ouvert={deplies.has(cle)} onToggle={() => basculerGroupe(cle)} />
               );
             })}
           </div>
-        )}
-
-        <div className="mt-3">
           <NoteSource>
-            Flux de liquidations Bybit (canal allLiquidation) et OKX (canal liquidation-orders) en
-            direct, complétés par l'historique local quand il existe — même source de données que
-            la heatmap du graphe. Long = position longue fermée de force (vente). Totaux et stats
-            sur la fenêtre glissante choisie ; feed = dernières liquidations du buffer (cascades
-            de même côté espacées de moins de 2 s groupées en ×N — cliquer pour le détail).
-            Cliquer une liquidation la montre sur le graphe (recentrage + flash de la bande).
-            Hyperliquid via le daemon local : fills des principaux makers et du vault HLP
-            Liquidator (source PARTIELLE — couverture mesurée affichée ; différé ≤ 30 s).
+            Une ligne ×N regroupe les liquidations du même côté espacées de moins de deux secondes. Ouvrir le groupe révèle chaque liquidation. Sélectionner une liquidation la situe sur le graphique.
           </NoteSource>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }
@@ -805,8 +693,9 @@ async function chargerHistorique(symbol: string, fenetre: FenetreHistoId): Promi
   const cle = `${symbol}|${fenetre}`;
   const connue = cacheHisto.get(cle);
   if (connue !== undefined && Date.now() - connue.t < CACHE_HISTO_MS) return connue;
-  const depuis = Date.now() - FENETRE_HISTO_MS[fenetre];
-  const rows = await liquidationsGet(symbol, { depuis, limite: LIMITE_HISTO });
+  const jusqua = Date.now();
+  const depuis = jusqua - FENETRE_HISTO_MS[fenetre];
+  const rows = await liquidationsGet(symbol, { depuis, jusqua, limite: LIMITE_HISTO });
   const entree: EntreeCacheHisto = { t: Date.now(), depuis, rows };
   cacheHisto.set(cle, entree);
   return entree;
@@ -833,40 +722,6 @@ function SelecteurFenetreHisto({
       onChange={onChange}
       ariaLabel="Fenêtre de l'historique"
     />
-  );
-}
-
-/** Grille des lignes du top Historique (1re colonne élargie : date + heure). */
-const GRILLE_TOP = "grid grid-cols-[86px_52px_42px_1fr_88px] items-center gap-2";
-
-/**
- * Ligne du top Historique : mêmes codes que LigneFeed (barre de fond de magnitude log,
- * gras ≥ SEUIL_GRAS_USD) mais horodatée DATE + heure — sur 7j/30j, l'heure seule est ambiguë.
- */
-function LigneTop({ ev, maxUsd }: { ev: LiqEvent; maxUsd: number }) {
-  const venue = venueInfo(ev.venue);
-  const grosse = ev.usd >= SEUIL_GRAS_USD;
-  const part = magnitudeRelative(ev.usd, maxUsd);
-  return (
-    <div className="relative border-b border-border/40">
-      <div
-        className={`absolute inset-y-0 left-0 opacity-15 ${ev.side === "long" ? "bg-down" : "bg-up"}`}
-        style={{ width: `${part * 100}%` }}
-      />
-      <div className={`relative py-1 text-xs ${GRILLE_TOP}`}>
-        <span className="tabular-nums text-text-dim">{formatDateHeure(ev.time)}</span>
-        <Badge ton={venue.ton} title={venue.long}>
-          {venue.court}
-        </Badge>
-        <span className={`font-medium ${ev.side === "long" ? "text-down" : "text-up"}`}>
-          {ev.side === "long" ? "Long" : "Short"}
-        </span>
-        <span className={`text-right tabular-nums text-text ${grosse ? "font-bold" : ""}`}>
-          {formatUsd(ev.usd)}
-        </span>
-        <span className="text-right tabular-nums text-text-dim">{formatPrice(ev.price)}</span>
-      </div>
-    </div>
   );
 }
 
@@ -923,119 +778,42 @@ function ContenuHistorique({
     };
   }, [etat]);
 
-  const partLongPct =
-    derives === null || derives.stats.partLong === null ? null : derives.stats.partLong * 100;
-  const venues =
-    derives === null ? [] : Object.entries(derives.stats.parVenue).sort((a, b) => b[1].usd - a[1].usd);
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Rangée « Réglages » de l'onglet, sous les onglets Live/Historique — le sélecteur de
-          fenêtre ne dépend QUE de cet onglet (retiré du slot actions de l'en-tête). */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-2">
-        <span className="text-[10px] uppercase tracking-wider text-text-dim">Réglages</span>
+    <div className="liq-contenu">
+      <div className="liq-flex liq-marche">
+        <strong>{symbol}</strong>
         <SelecteurFenetreHisto fenetre={fenetre} onChange={onChangeFenetre} />
+        {etat.statut === "pret" && <span className="text-text-dim"><span>Historique local au </span>{formatDateHeure(etat.jusqua)}</span>}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {etat.statut === "chargement" && <Chargement libelle="Lecture de l'historique daemon…" />}
+      {etat.statut === "chargement" && <Chargement libelle="Lecture de l’historique local…" />}
+      {etat.statut === "absent" && (IS_VERCEL ? (
+        <Unusable raison="L'historique persistant dépend du daemon local axiomd, indisponible sur Vercel." />
+      ) : (
+        <Vide>Historique indisponible. Le service local axiomd est requis.</Vide>
+      ))}
 
-        {etat.statut === "absent" &&
-          (IS_VERCEL ? (
-            <Unusable raison="L'historique persistant dépend du daemon local axiomd, indisponible sur Vercel." />
-          ) : (
-            <Vide>
-              <div className="flex flex-col items-center gap-2">
-                <Badge ton="neutre">daemon absent</Badge>
-                <span>Historique indisponible — daemon axiomd requis (npm run daemon)</span>
-              </div>
-            </Vide>
-          ))}
-
-        {derives !== null &&
-          (derives.stats.nb === 0 ? (
-            <Vide>Aucune liquidation enregistrée sur la fenêtre</Vide>
-          ) : (
-            <>
-              {/* Totaux longs/shorts de la fenêtre. */}
-              <div className="grid grid-cols-2 gap-3">
-                <TuileStat
-                  disposition="inline"
-                  label={`Longs liquidés (${fenetre})`}
-                  valeur={formatUsd(derives.stats.longUsd)}
-                  couleur="var(--down)"
-                />
-                <TuileStat
-                  disposition="inline"
-                  label={`Shorts liquidés (${fenetre})`}
-                  valeur={formatUsd(derives.stats.shortUsd)}
-                  couleur="var(--up)"
-                />
-              </div>
-
-              {/* Barre de dominance long/short (part du notionnel de la fenêtre). */}
-              {partLongPct !== null && (
-                <div className="mt-3">
-                  <div className="flex h-2 overflow-hidden rounded bg-surface">
-                    <div className="bg-down" style={{ width: `${partLongPct}%` }} />
-                    <div className="flex-1 bg-up" />
-                  </div>
-                  <div className="mt-1 flex justify-between text-[10px] text-text-dim">
-                    <span>Longs {formatPourcentage(partLongPct)}</span>
-                    <span>Shorts {formatPourcentage(100 - partLongPct)}</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Ligne de stats compacte : nb · max · répartition par venue. */}
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-text-dim">
-                <span className="tabular-nums">{derives.stats.nb} liq</span>
-                <span className="tabular-nums">max {formatUsd(derives.stats.maxUsd)}</span>
-                {venues.map(([venue, v]) => {
-                  const info = venueInfo(venue);
-                  return (
-                    <span key={venue} className="flex items-center gap-1">
-                      <Badge ton={info.ton} title={info.long}>
-                        {info.court}
-                      </Badge>
-                      <span className="tabular-nums">
-                        {formatUsd(v.usd)} · {v.nb}
-                      </span>
-                    </span>
-                  );
-                })}
-              </div>
-
-              <Histogramme buckets={derives.buckets} />
-
-              {/* Top des plus grosses liquidations de la fenêtre. */}
-              <div className="axiom-liquidations-table mt-4 text-xs">
-                <div
-                  className={`border-b border-border pb-1 text-[10px] uppercase tracking-wider text-text-dim ${GRILLE_TOP}`}
-                >
-                  <span>Date · heure</span>
-                  <span>Venue</span>
-                  <span>Côté</span>
-                  <span className="text-right">Notionnel</span>
-                  <span className="text-right">Prix</span>
-                </div>
-                {derives.top.map((ev) => (
-                  <LigneTop
-                    key={`${ev.time}-${ev.venue}-${ev.price}-${ev.qty}`}
-                    ev={ev}
-                    maxUsd={derives.top[0]?.usd ?? 0}
-                  />
-                ))}
-              </div>
-            </>
-          ))}
-
-        <div className="mt-3">
-          <NoteSource>
-            Historique daemon local (depuis son démarrage, rétention 30 j) — Bybit + OKX.
-          </NoteSource>
-        </div>
-      </div>
+      {derives !== null && etat.statut === "pret" && (derives.stats.nb === 0 ? (
+        <Vide>Aucune liquidation enregistrée sur la fenêtre</Vide>
+      ) : (
+        <>
+          {derives.stats.nb === LIMITE_HISTO && <p className="text-warn">Limite de lecture atteinte. Les totaux portent sur les {LIMITE_HISTO} relevés disponibles.</p>}
+          <LiquidationsLecture key={symbol + fenetre} stats={derives.stats} events={etat.events} buckets={derives.buckets} fin={etat.jusqua} />
+          <Sources stats={derives.stats}>
+            <p>Le service local conserve les paires archivées et garde les autres sur 30 jours.</p>
+          </Sources>
+          <div className="liq-flex liq-titre">
+            <h3>Plus grosses liquidations</h3>
+            <span>{derives.top.length} sur {derives.stats.nb} · {fenetre}</span>
+          </div>
+          <div className="liq-table">
+            <EnteteLignes />
+            {derives.top.map(ev => (
+              <LigneFeed historique key={`${ev.time}-${ev.venue}-${ev.price}-${ev.qty}`} ev={ev} maxUsd={derives.stats.maxUsd} />
+            ))}
+          </div>
+        </>
+      ))}
     </div>
   );
 }
@@ -1051,9 +829,7 @@ const ONGLETS: ReadonlyArray<{ id: OngletLiq; label: string }> = [
 
 export function LiquidationsWindow() {
   const onglet = useStore(liquidationsUiStore, (s) => s.onglet);
-  const symbol = useStore(marketStore, (s) => s.symbol);
-  // Fenêtre de l'onglet Historique, levée ici pour survivre au changement d'onglet
-  // (le sélecteur — cf. SelecteurFenetreHisto — vit dans la rangée « Réglages » du corps).
+  // Conserver la période historique entre deux changements d’onglet.
   const [fenetre, setFenetre] = useState<FenetreHistoId>("24h");
 
   // Le passage Live ↔ Historique ne coupe pas la collecte. FUT n’ouvre aucune socket.
@@ -1072,16 +848,7 @@ export function LiquidationsWindow() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <EnTeteFenetre
-        mnemo="LIQ"
-        titre="Liquidations"
-        sousTitre={
-          onglet === "live"
-            ? `${symbol} · ${okxCouvre(symbol) ? "perp Bybit + OKX (live)" : "perp Bybit (live)"}`
-            : `${symbol} · historique daemon (rétention 30 j)`
-        }
-      />
+    <div className="liq-fenetre flex min-h-0 flex-1 flex-col">
       {onglets}
       {onglet === "live" ? (
         <ContenuLive />

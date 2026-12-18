@@ -102,6 +102,41 @@ export function bucketsTemporels(
   return out;
 }
 
+/** Prix publiés par les places. Une borne haute appartient à la tranche
+ * suivante. Pour un prix unique, les deux bornes sont égales. */
+export function bucketsPrix(events: readonly LiqEvent[], limite: number) {
+  const valides = events.filter(e => !e.approx && e.price > 0 && Number.isFinite(e.price));
+  if (valides.length === 0 || !Number.isInteger(limite) || limite < 2) return [];
+  let min = Infinity;
+  let max = 0;
+  for (const e of valides) {
+    min = Math.min(min, e.price);
+    max = Math.max(max, e.price);
+  }
+  if (min === max) {
+    const { longUsd, shortUsd } = statsLiquidations(valides);
+    return [{ min, max, longUsd, shortUsd }];
+  }
+  // Pas 1/2/5 × 10ⁿ. Corriger le bruit flottant d'une borne telle que 0,3 / 0,1.
+  const brut = (max - min) / (limite - 1);
+  const ordre = 10 ** Math.floor(Math.log10(brut));
+  const pas = ordre * (brut <= ordre ? 1 : brut <= 2 * ordre ? 2 : brut <= 5 * ordre ? 5 : 10);
+  const index = (prix: number) => Math.floor(prix / pas + 1e-9);
+  const debut = index(min);
+  const tranches = Array.from({ length: index(max) - debut + 1 }, (_, i) => ({
+    min: (debut + i) * pas,
+    max: (debut + i + 1) * pas,
+    longUsd: 0,
+    shortUsd: 0,
+  }));
+  for (const e of valides) {
+    const tranche = tranches[index(e.price) - debut]!;
+    if (e.side === "long") tranche.longUsd += e.usd;
+    else tranche.shortUsd += e.usd;
+  }
+  return tranches;
+}
+
 /**
  * Traduit le fil de liquidations persistées du daemon (`LiqDaemon`, champ `t`) en
  * événements au format chart (`LiqEvent`, champ `time`) : mêmes valeurs, jamais de flag

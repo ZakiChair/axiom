@@ -1,0 +1,19 @@
+/* La place de la roue est réservée pour que le sélecteur ne se déplace pas au chargement. */
+.liq-densite [role=status] { position: relative; padding-right: 13px; }
+.liq-attente {
+  position: absolute;
+  right: 0;
+  top: calc(50% - 5px);
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .liq-attente { animation: liq-attente 1s linear infinite; }
+}
+@keyframes liq-attente { to { transform: rotate(1turn); } }
+[data-chart-banner] .liq-densite button { font-size: 12px; min-height: 23px; padding-inline: 8px; }
+[data-chart-banner] .liq-densite button[aria-pressed=true] { background: var(--selection); color: var(--accent); }
+.axiom-mobile .liq-densite button { min-height: 44px; min-width: 48px; }

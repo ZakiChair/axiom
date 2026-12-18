@@ -19,16 +19,17 @@ vi.mock("../store/theme", () => ({
 // singleton — on observe l'ouverture/fermeture de l'abonnement via ces spies.
 const { subSpy, unsubSpy } = vi.hoisted(() => {
   const unsubSpy = vi.fn();
-  const subSpy = vi.fn(() => unsubSpy);
+  const subSpy = vi.fn((_symbole: string, _ecoute: (liq: import("../data/liquidations").Liquidation) => void) => unsubSpy);
   return { subSpy, unsubSpy };
 });
 vi.mock("../data/liquidations", () => ({ subscribeLiquidations: subSpy }));
 // Amorçage : le daemon et le fournisseur tiers sont pilotés par test (l'ORDRE des replis
 // est justement ce qu'on vérifie) ; les pures de santé (`collecteurLiqMuet`) restent RÉELLES.
-const { liqGetSpy, coinalyzeSpy, santeSpy } = vi.hoisted(() => ({
-  liqGetSpy: vi.fn<() => Promise<unknown[] | null>>(async () => null),
+const { liqGetSpy, coinalyzeSpy, santeSpy, supporteSpy } = vi.hoisted(() => ({
+  liqGetSpy: vi.fn<(symbol: string, opts: import("../data/daemon").OptionsLiquidationsGet) => Promise<unknown[] | null>>(async () => null),
   coinalyzeSpy: vi.fn<() => Promise<unknown[]>>(async () => []),
   santeSpy: vi.fn<() => unknown>(() => null),
+  supporteSpy: vi.fn(() => false),
 }));
 vi.mock("../data/coinalyze", () => ({ fetchLiquidationHistory: coinalyzeSpy }));
 vi.mock("../data/daemon", async (importOriginal) => ({
@@ -36,6 +37,7 @@ vi.mock("../data/daemon", async (importOriginal) => ({
   liquidationsGet: liqGetSpy,
   liquidationsPush: async () => false,
   santeLiquidationsDaemon: santeSpy,
+  daemonSupporte: supporteSpy,
 }));
 
 import type { Candle } from "@axiom/types";
@@ -54,6 +56,8 @@ import {
   fluxLiqRetenu,
   liqEventsStore,
   liqMarksStore,
+  MAX_EVENTS,
+  PERIODE_POLL_HL_MS,
   retenirFluxLiq,
   seedDepuisCoinalyze,
   serialiserEvenements,
@@ -98,7 +102,7 @@ describe("couleurViridis", () => {
   });
 });
 
-describe("persistance des événements v2 (serialiser/deserialiser)", () => {
+describe("persistance des événements v3 (serialiser/deserialiser)", () => {
   const evs: LiqEvent[] = [
     { time: 1000, side: "long", price: 64000, qty: 0.5, usd: 32000, venue: "bybit" },
     { time: 2000, side: "short", price: 65400, qty: 0.2, usd: 13080, venue: "binance" },
@@ -107,6 +111,13 @@ describe("persistance des événements v2 (serialiser/deserialiser)", () => {
   it("aller-retour préservant les événements (side, prix, qty, usd, venue)", () => {
     const round = deserialiserEvenements(serialiserEvenements(evs));
     expect(round).toEqual(evs);
+  });
+
+  it("corrige uniquement les positions Bybit du format v2, une seule fois", () => {
+    const v2 = JSON.stringify({ v: 2, e: [[1000, 1, 64000, 0.5, 32000, "bybit"], [2000, 1, 65400, 0.2, 13080, "binance"]] });
+    const convertis = deserialiserEvenements(v2);
+    expect(convertis).toEqual(evs);
+    expect(deserialiserEvenements(serialiserEvenements(convertis))).toEqual(evs);
   });
 
   it("ancien format v1 {t,b} → [] (jeté)", () => {
@@ -123,7 +134,7 @@ describe("persistance des événements v2 (serialiser/deserialiser)", () => {
 
   it("écarte les tuples invalides (mauvaise longueur / side hors 0-1 / prix ≤ 0 / venue non-string)", () => {
     const raw = JSON.stringify({
-      v: 2,
+      v: 3,
       e: [
         [1000, 0, 64000, 0.5, 32000, "bybit"], // valide
         [1000, 2, 64000, 0.5, 32000, "bybit"], // side01 invalide
@@ -186,7 +197,7 @@ describe("bornerEvenements (FIFO)", () => {
 });
 
 describe("fusionnerEvenements (fusion + dédoublonnage)", () => {
-  it("dédoublonne par clé t|venue|price|qty et trie par temps croissant", () => {
+  it("dédoublonne par clé t|venue|side|price|qty et trie par temps croissant", () => {
     const local: LiqEvent[] = [
       { time: 2000, side: "long", price: 64000, qty: 0.5, usd: 32000, venue: "bybit" },
       { time: 1000, side: "short", price: 65000, qty: 0.1, usd: 6500, venue: "bybit" },
@@ -204,6 +215,7 @@ describe("fusionnerEvenements (fusion + dédoublonnage)", () => {
     const a: LiqEvent[] = [{ time: 1000, side: "long", price: 64000, qty: 1, usd: 1, venue: "bybit" }];
     const b: LiqEvent[] = [{ time: 1000, side: "long", price: 64000, qty: 1, usd: 1, venue: "binance" }];
     expect(fusionnerEvenements(a, b)).toHaveLength(2);
+    expect(fusionnerEvenements(a, [{ ...a[0]!, side: "short" }])).toHaveLength(2);
   });
 });
 
@@ -342,6 +354,7 @@ describe("amorce du buffer — repli tiers quand le collecteur daemon est MUET",
   });
 
   it("daemon qui répond VIDE mais collecteur muet → repli Coinalyze", async () => {
+    marketStore.setState({ symbol: "XRPUSDT" });
     liqGetSpy.mockResolvedValue([]); // daemon joignable, historique vide
     santeSpy.mockReturnValue(SANTE_MUETTE);
     coinalyzeSpy.mockResolvedValue([{ time: 1500, longUsd: 3000, shortUsd: 0 }]);
@@ -353,6 +366,7 @@ describe("amorce du buffer — repli tiers quand le collecteur daemon est MUET",
   });
 
   it("daemon VIDE et collecteur VIVANT → repli Coinalyze CIBLÉ sur les jours sans événement réel", async () => {
+    marketStore.setState({ symbol: "DOTUSDT" });
     // Collecteur vivant : l'historique daemon fait foi pour les jours qu'il couvre ;
     // les jours SANS aucun événement réel sont complétés par Coinalyze (filtré).
     liqGetSpy.mockResolvedValue([]);
@@ -370,10 +384,12 @@ describe("amorce du buffer — repli tiers quand le collecteur daemon est MUET",
   });
 
   it("collecteur vivant + jour récent manquant → le seed Coinalyze de CE jour est gardé", async () => {
+    // Paire propre à ce scénario, son historique restera en mémoire après la fermeture.
+    marketStore.setState({ symbol: "LTCUSDT" });
     // Un événement réel daemon aujourd'hui + un point Coinalyze d'hier : hier est un
     // jour manquant → le seed est conservé ; aujourd'hui (couvert) n'est pas re-seedé.
     liqGetSpy.mockResolvedValue([
-      { time: Date.now() - 60_000, side: "long", price: 100, qty: 1, usd: 50, venue: "bybit" },
+      { t: Date.now() - 60_000, side: "long", price: 100, qty: 1, usd: 50, venue: "bybit" },
     ]);
     santeSpy.mockReturnValue({
       demarreTs: Date.now(),
@@ -511,5 +527,168 @@ describe("flux de liquidations hors marché perp (séries, Twelve Data, composit
     expect(fluxLiqRetenu()).toBe(false);
     marketStore.setState({ exchange: "binance" });
     expect(subSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("lecture progressive de la carte", () => {
+  const heure = 3_600_000;
+  const debut = Date.UTC(2026, 11, 18, 12);
+  const recent = { t: debut - 2000, side: "short" as const, venue: "bybit" as const, price: 30, qty: 4, usd: 120 };
+  const ancien = { ...recent, t: debut - 2 * heure };
+  const bougie = { time: debut - 60_000, open: 25, close: 30, high: 35, low: 20, volume: 1 };
+  const ouvrir = (symbol: string) => {
+    marketStore.setState({ symbol, exchange: "binance", candles: [] });
+    liqMarksStore.getState().setActif(true);
+  };
+
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(debut);
+    liqGetSpy.mockReset().mockResolvedValue(null);
+    coinalyzeSpy.mockReset().mockResolvedValue([]);
+    subSpy.mockClear();
+    santeSpy.mockReturnValue(null);
+  });
+
+  afterEach(() => {
+    liqMarksStore.getState().setActif(false);
+    liqMarksStore.getState().setDensite("pics");
+    marketStore.setState({ exchange: "binance", symbol: "BTCUSDT", candles: [] });
+    vi.useRealTimers();
+    supporteSpy.mockReturnValue(false);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("publie l’heure récente sans attendre la semaine et ne double ni le flux direct ni l’archive", async () => {
+    let finir!: (lignes: unknown[]) => void;
+    liqGetSpy.mockResolvedValueOnce([recent]).mockReturnValueOnce(new Promise(resolve => { finir = resolve; }));
+    ouvrir("SOLUSDT");
+    await vi.waitFor(() => expect(liqEventsStore.getState().events).toHaveLength(1));
+    expect(liqEventsStore.getState().chargement).toBe(true);
+    expect(liqGetSpy.mock.calls[0]?.[1].depuis).toBe(debut - heure);
+    expect(liqGetSpy.mock.calls[1]?.[1]).toMatchObject({ depuis: debut - 7 * 24 * heure, jusqua: debut - heure - 1 });
+    const live = subSpy.mock.calls[0]![1];
+    live({ ...recent, time: recent.t, notionalUsd: recent.usd });
+    live({ ...recent, time: recent.t + 500, notionalUsd: recent.usd });
+    finir([ancien, recent]);
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqEventsStore.getState().events.map(e => e.time)).toEqual([ancien.t, recent.t, recent.t + 500]);
+    expect(liqMarksStore.getState().densite).toBe("pics");
+    const rev = liqEventsStore.getState().rev;
+    liqMarksStore.getState().setDensite("detail");
+    expect(liqEventsStore.getState().rev).toBe(rev);
+    expect(subSpy).toHaveBeenCalledTimes(1);
+    expect(liqGetSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])("échec de l’archive signalé même si l’heure récente est vide (vide = %s)", async vide => {
+    liqGetSpy.mockResolvedValueOnce(vide ? [] : [recent]).mockResolvedValueOnce(null);
+    ouvrir("ATOMUSDT");
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqEventsStore.getState().historiqueIncomplet).toBe(true);
+    expect(liqEventsStore.getState().events).toHaveLength(vide ? 0 : 1);
+    subSpy.mock.calls[0]![1]({ ...recent, time: debut, notionalUsd: recent.usd });
+    expect(liqEventsStore.getState().historiqueIncomplet).toBe(true);
+
+    // La prochaine paire n’a pas de daemon. Une absence initiale est un cas normal.
+    marketStore.setState({ symbol: "ARBUSDT" });
+    expect(liqEventsStore.getState().historiqueIncomplet).toBe(false);
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqEventsStore.getState().historiqueIncomplet).toBe(false);
+  });
+
+  it("assainit les doublons d’un ancien profil local avant la première publication et garde l’ordre chronologique", async () => {
+    const ligne = [recent.t, 1, recent.price, recent.qty, recent.usd, recent.venue];
+    const profil = JSON.stringify({ v: 3, e: [ligne, ligne, [ancien.t, ...ligne.slice(1)]] });
+    vi.stubGlobal("localStorage", { getItem: () => profil, setItem: vi.fn() });
+    liqGetSpy.mockResolvedValueOnce([recent]).mockResolvedValueOnce([ancien]);
+    ouvrir("AAVEUSDT");
+    expect(liqEventsStore.getState().events.map(e => e.time)).toEqual([ancien.t, recent.t]);
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqEventsStore.getState().events.map(e => e.time)).toEqual([ancien.t, recent.t]);
+  });
+
+  it("retour immédiat sur une paire, archive disponible en mémoire et seule la période récente est relue", async () => {
+    liqGetSpy.mockResolvedValueOnce([recent]).mockResolvedValueOnce([ancien]);
+    ouvrir("ETHUSDT");
+    await vi.waitFor(() => expect(liqEventsStore.getState().events).toHaveLength(2));
+    marketStore.setState({ symbol: "DOGEUSDT" });
+    expect(liqEventsStore.getState().events).toEqual([]);
+    liqGetSpy.mockResolvedValueOnce([recent]);
+    marketStore.setState({ symbol: "ETHUSDT" });
+    expect(liqEventsStore.getState().events.map(e => e.time)).toEqual([ancien.t, recent.t]);
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqGetSpy.mock.calls.filter(([s]) => s === "ETHUSDT")).toHaveLength(3);
+    expect(liqEventsStore.getState().events).toHaveLength(2);
+  });
+
+  it("une paire vide ne redemande aucune archive avant expiration du cache", async () => {
+    liqGetSpy.mockResolvedValue([]);
+    ouvrir("XLMUSDT");
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqGetSpy).toHaveBeenCalledTimes(2);
+    liqMarksStore.getState().setActif(false);
+    ouvrir("XLMUSDT");
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqGetSpy).toHaveBeenCalledTimes(3);
+    liqMarksStore.getState().setActif(false);
+    vi.mocked(Date.now).mockReturnValue(debut + 61_000);
+    ouvrir("XLMUSDT");
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqGetSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it("la relecture périodique d’un relevé Hyperliquid déjà affiché ne réveille pas le dessin", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"] });
+    supporteSpy.mockReturnValue(true);
+    const hl = { ...recent, venue: "hyperliquid" };
+    liqGetSpy.mockResolvedValueOnce([hl]).mockResolvedValueOnce([]).mockResolvedValueOnce([hl]);
+    ouvrir("TRXUSDT");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(liqEventsStore.getState().events).toHaveLength(1);
+    const rev = liqEventsStore.getState().rev;
+    await vi.advanceTimersByTimeAsync(PERIODE_POLL_HL_MS);
+    expect(liqGetSpy.mock.calls[2]?.[1].venue).toBe("hyperliquid");
+    expect(liqEventsStore.getState().rev).toBe(rev);
+  });
+
+  it("annule l’ancien A et rejette ses réponses et rappels après un aller-retour A-B-A", async () => {
+    let finir!: (lignes: unknown[]) => void;
+    liqGetSpy.mockReturnValueOnce(new Promise(resolve => { finir = resolve; }));
+    ouvrir("AVAXUSDT");
+    const signal = liqGetSpy.mock.calls[0]?.[1].signal;
+    marketStore.setState({ symbol: "LINKUSDT" });
+    marketStore.setState({ symbol: "AVAXUSDT" });
+    expect(signal?.aborted).toBe(true);
+    subSpy.mock.calls[0]![1]({ ...recent, time: recent.t, notionalUsd: recent.usd });
+    finir([ancien]);
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqEventsStore.getState().events).toEqual([]);
+  });
+
+  it("garde les derniers points si une page est tronquée dans le sens des temps croissants", async () => {
+    const page = Array.from({ length: MAX_EVENTS }, (_, i) => ({ ...recent, t: debut - 2 * heure + i }));
+    liqGetSpy.mockResolvedValueOnce([recent]).mockResolvedValueOnce(page)
+      .mockResolvedValueOnce([page.at(-1), { ...recent, t: debut - heure - 2 }]);
+    ouvrir("SUIUSDT");
+    await vi.waitFor(() => expect(liqEventsStore.getState().events).toHaveLength(MAX_EVENTS));
+    await vi.waitFor(() => expect(liqEventsStore.getState().chargement).toBe(false));
+    expect(liqEventsStore.getState().events.slice(-2).map(ev => ev.time)).toEqual([debut - heure - 2, recent.t]);
+    expect(liqGetSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("replace le repli arrivé avant les bougies sans nouvel appel et s’efface devant les relevés réels", async () => {
+    coinalyzeSpy.mockResolvedValueOnce([{ time: recent.t, longUsd: 13, shortUsd: 22 }]);
+    ouvrir("ADAUSDT");
+    await vi.waitFor(() => expect(coinalyzeSpy).toHaveBeenCalled());
+    expect(liqEventsStore.getState().events).toEqual([]);
+    marketStore.setState({ candles: [bougie] });
+    expect(liqEventsStore.getState().events.map(e => e.price)).toEqual([20, 35]);
+    marketStore.setState({ candles: [] });
+    marketStore.setState({ candles: [{ ...bougie, high: 38 }] });
+    expect(liqEventsStore.getState().events.map(e => e.price)).toEqual([20, 38]);
+    expect(coinalyzeSpy).toHaveBeenCalledTimes(1);
+    subSpy.mock.calls[0]![1]({ ...recent, time: recent.t, notionalUsd: recent.usd });
+    expect(liqEventsStore.getState().events.map(e => e.price)).toEqual([30]);
   });
 });

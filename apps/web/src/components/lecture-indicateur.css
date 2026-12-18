@@ -1,0 +1,54 @@
+.lecture-indicateur {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.lecture-indicateur .lecture-bouton {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-height: 34px;
+  border-radius: 6px;
+  color: var(--text-dim);
+}
+.lecture-indicateur .lecture-bouton:is(:hover, :focus-visible, [aria-expanded=true]) {
+  color: var(--accent);
+  background: var(--selection);
+}
+.lecture-texte {
+  grid-column: 1 / -1;
+  margin: 2px 4px 8px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--accent);
+  background: var(--hover);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lecture-texte p + p { margin-top: 6px; }
+.lecture-indicateur button[data-item-indicateur],
+.lecture-indicateur button[data-item-strategie],
+.lecture-indicateur .indicateur-actif,
+.lecture-indicateur .strategie-nom {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lecture-indicateur .lecture-indisponible {
+  grid-column: 1 / -1;
+  margin: -3px 8px 6px 25px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--ui-amber) 80%, var(--text));
+}
+.lecture-indicateur .strategie-nom { color: var(--text); font-size: 13px; font-weight: 570; }
+.axiom-mobile .lecture-indicateur .lecture-bouton { width: 42px; min-height: 44px; }
+.lecture-indicateur [data-item-strategie]:disabled { opacity: 1; color: var(--text-dim); }
+.axiom-mobile .lecture-indicateur .indicateur-actif > button { width: 40px; }
+/* La barre d’outils compacte rapproche « Stratégies » du bord gauche. */
+@media (min-width: 768px) and (max-width: 950px) {
+  .axiom-toolbar .axiom-menu-mobile.axiom-strategies { right: -138px; }
+}

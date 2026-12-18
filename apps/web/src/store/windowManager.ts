@@ -91,7 +91,7 @@ export const WINDOW_REGISTRY = [
   { id: "notes", title: "Notes / journal", mnemonic: "NOTE", defaultWidth: 440, defaultHeight: 640, groupe: "Risque & portefeuille" },
   { id: "screener", title: "Screener d'actifs", mnemonic: "EQS", defaultWidth: 680, defaultHeight: 680, groupe: "Analyse" },
   { id: "termStructure", title: "Structure par terme", mnemonic: "TERM", defaultWidth: 480, defaultHeight: 640, groupe: "Marché & dérivés" },
-  { id: "options", title: "Options (smile IV, max pain)", mnemonic: "OMON", defaultWidth: 480, defaultHeight: 640, groupe: "Marché & dérivés" },
+  { id: "options", title: "Options (smile IV, max pain)", mnemonic: "OMON", defaultWidth: 700, defaultHeight: 720, groupe: "Marché & dérivés" },
   { id: "dom", title: "Carnet d'ordres (DOM / depth)", mnemonic: "DOM", defaultWidth: 560, defaultHeight: 680, groupe: "Marché & dérivés" },
   { id: "backtest", title: "Backtest de stratégie", mnemonic: "BT", defaultWidth: 720, defaultHeight: 680, groupe: "Risque & portefeuille" },
   { id: "replay", title: "Replay de marché", mnemonic: "REPLAY", defaultWidth: 420, defaultHeight: 640, vercel: "unusable", groupe: "Outils" },

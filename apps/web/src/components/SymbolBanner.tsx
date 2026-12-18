@@ -15,7 +15,8 @@ import { MarketHeader } from "./MarketHeader";
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import type { Candle, ExchangeId, Timeframe, Unsubscribe } from "@axiom/types";
-import { marketStore } from "../store/market";
+import { marketStore, sansMarchePerp } from "../store/market";
+import { DensiteLiquidations } from "./DensiteLiquidations";
 import { syntheticsStore } from "../store/synthetics";
 import { denominateurStore } from "../store/denominateur";
 import {
@@ -381,7 +382,7 @@ function BoutonsRatio({
   );
 }
 
-export function SymbolBanner() {
+export function SymbolBanner({ onClotures }: { onClotures?: (bouton: HTMLButtonElement) => void } = {}) {
   const marketHeader = useContext(MarketHeader);
   const [statsOpen, setStatsOpen] = useState(false);
   const headerPrice = useRef<HTMLSpanElement>(null);
@@ -537,6 +538,10 @@ export function SymbolBanner() {
       {hasClosedTradfiLeg && (
         <span className="text-text-dim">jambe tradfi : dernier close (marché fermé)</span>
       )}
+      {!sansMarchePerp(exchange, symbol) && <DensiteLiquidations onClotures={onClotures && (bouton => {
+        onClotures(bouton);
+        setDetailsOpen(false);
+      })} />}
       <BoutonsRatio exchange={exchange} symbol={symbol} timeframe={timeframe} />
       {marketHeader ? createPortal(<>
         <span ref={headerPrice} className="terminal-price">—</span>

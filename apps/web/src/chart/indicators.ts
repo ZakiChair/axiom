@@ -27,11 +27,12 @@
  *  - `removeIndicator(paneId, name?) => void` ;
  *  - `extendData` comparé par RÉFÉRENCE -> un objet neuf force le recalcul.
  */
-import { registerIndicator, IndicatorSeries } from "klinecharts";
-import type { Bounding, Chart, Crosshair, IndicatorFigure, IndicatorStyle, IndicatorTooltipData } from "klinecharts";
+import { registerIndicator, IndicatorSeries, LineType } from "klinecharts";
+import type { Bounding, Chart, Crosshair, IndicatorFigure, IndicatorFigureStyle, IndicatorStyle, IndicatorTooltipData } from "klinecharts";
 import type { AnnotationsIndicateur, AuxSeriesId, Candle, ExchangeId, IndicatorDef, IndicatorResult, Timeframe } from "@axiom/types";
 import { computeIndicator, getIndicator, resolveParams } from "@axiom/indicators";
 import { couleurDeclaree, lireTokenCanvas, serieCanvas } from "../lib/canvasTokens";
+import { estFluxLiquidations, LARGEUR_LEGENDE, MONTANTS_USD, valeurLegende } from "./legendeValeurs";
 import { hauteursCorrigees, paneMax } from "./paneBudget";
 import { chartCapaciteStore } from "../store/chartCapacite";
 import { dessinerAnnotationsPane } from "./annotationsPane";
@@ -185,14 +186,16 @@ function publierStatut(chart: Chart, instanceId: string, statut: StatutIndicateu
  * le volume piégé est en unités de BASE, à 13 chiffres sur PEPE, les stablecoins en milliards
  * de dollars, et la largeur de l'axe Y est le maximum sur TOUS les panes. Liste locale : `@axiom/types` est figé.
  */
-const ABREGER_GRANDS_NOMBRES: ReadonlySet<string> = new Set(["trappedVolume", "stablecoinPrint", "stablecoinSupply"]);
+const ABREGER_GRANDS_NOMBRES: ReadonlySet<string> = new Set([
+  ...MONTANTS_USD, "trappedVolume", "volume", "volumeMa", "volumeDelta", "netVolume", "cvd", "cvdSpotPerp", "obv", "adLine",
+]);
 
 /**
  * `customApi.formatBigNumber` de chaque graphe (installé à `init`, commun à tous ses panes
  * `shouldFormatBigNumber` : volume piégé, CVD, OI, macro, revenus). Le défaut de KLineChart
  * 9.8.12 n'abrège que `v > 1000` : « 16.301B » à côté de « -67,795,267,738.99 », axe Y élargi
- * de tout le graphe. Mêmes seuils et même arrondi que le défaut pour les positifs, symétrique en
- * signe ; un zéro arrondi (« -0.00 ») perd son signe. Reçoit la valeur déjà passée par la
+ * de tout le graphe. Les multiples exacts passent à l’unité supérieure
+ * (1M et non 1000K), avec le même arrondi pour les deux signes ; un zéro arrondi (« -0.00 ») perd son signe. Reçoit la valeur déjà passée par la
  * précision (légende) ou la graduation brute (axe).
  */
 export function formatGrandNombre(valeur: string | number): string {
@@ -200,9 +203,9 @@ export function formatGrandNombre(valeur: string | number): string {
   if (!Number.isFinite(v)) return `${valeur}`;
   const a = Math.abs(v);
   const signe = v < 0 ? "-" : "";
-  if (a > 1_000_000_000) return `${signe}${+(a / 1_000_000_000).toFixed(3)}B`;
-  if (a > 1_000_000) return `${signe}${+(a / 1_000_000).toFixed(3)}M`;
-  if (a > 1_000) return `${signe}${+(a / 1_000).toFixed(3)}K`;
+  if (a >= 1_000_000_000) return `${signe}${+(a / 1_000_000_000).toFixed(3)}B`;
+  if (a >= 1_000_000) return `${signe}${+(a / 1_000_000).toFixed(3)}M`;
+  if (a >= 1_000) return `${signe}${+(a / 1_000).toFixed(3)}K`;
   return v === 0 ? `${valeur}`.replace(/^-/, "") : `${valeur}`;
 }
 
@@ -275,7 +278,9 @@ function couleurInstance(instanceId: string): number {
 /** Série KLineChart : prix pour les overlays, volume pour le Volume, normal sinon. */
 function seriesFor(def: IndicatorDef): IndicatorSeries {
   if (def.pane === "overlay") return IndicatorSeries.Price;
-  if (def.category === "volume") return IndicatorSeries.Volume;
+  // Le graphe impose zéro décimale aux séries de type Volume. L'appliquer à
+  // toute la famille arrondissait aussi les ratios, CMF et z-scores à l'entier.
+  if (def.id === "volume") return IndicatorSeries.Volume;
   return IndicatorSeries.Normal;
 }
 
@@ -295,9 +300,12 @@ function ensureRegistered(def: IndicatorDef, name: string, instanceId: string): 
   // Sorties masquées (masquee === true, ex. etat/score d'AXIS) : présentes dans
   // extendData pour les alertes et le BT, mais ni figures ni points tracés —
   // elles ne pèsent ni sur l'auto-scale ni sur les jetons de couleur.
+  const liquidations = estFluxLiquidations(def.id);
   const sortiesTracees = def.outputs.filter((o) => o.masquee !== true);
   const outputKeys = sortiesTracees.map((o) => o.key);
 
+  const couleur = (i: number) =>
+    couleurDeclaree(sortiesTracees[i]?.color, lireTokenCanvas, () => serieCanvas(couleurInstance(instanceId) + i));
   const figures: Array<IndicatorFigure<AxiomPoint>> = sortiesTracees.map((o, i) => {
     // Couleur lue AU RENDU (callback rappelé par KLineChart), pour DEUX raisons :
     //  - le thème peut changer sans re-registration (pattern orderflow.ts CVD S/P) ;
@@ -308,9 +316,12 @@ function ensureRegistered(def: IndicatorDef, name: string, instanceId: string): 
     // sorties d'un même indicateur multi-séries (MACD, BOLL) autour de SA teinte.
     // Une sortie peut déclarer une couleur sémantique du thème (`--up`/`--down`)
     // via `IndicatorOutput.color` : le cycle de série reste le repli.
-    const styles = () => ({
-      color: couleurDeclaree(o.color, lireTokenCanvas, () => serieCanvas(couleurInstance(instanceId) + i)),
-    });
+    // Les 12 EMA de Guppy partagent six teintes. Distinguer les deux faisceaux par le trait.
+    // En v9, IndicatorFigureStyle restreint à tort « style » au PolygonType du texte.
+    const longGmma = def.id === "gmma" && o.key.startsWith("l");
+    const styles = () => longGmma
+      ? { color: couleur(i), style: LineType.Dashed, dashedValue: [4, 3] } as unknown as IndicatorFigureStyle
+      : { color: couleur(i) };
     // Mapping déclaratif PlotStyle (@axiom/types) -> figure KLineChart :
     //  - histogram -> barres (référence 0) ;
     //  - points    -> marqueurs circulaires (SAR, fractals, pivotHighLow…) ;
@@ -318,31 +329,35 @@ function ensureRegistered(def: IndicatorDef, name: string, instanceId: string): 
     if (o.style === "histogram") {
       // Volume brut seulement : la couleur reprend le sens de la bougie, pas un flux acheteur/vendeur.
       if (def.id === "volume") {
-        return { key: o.key, title: `${o.name}: `, type: "bar", baseValue: 0,
+        return { key: o.key, type: "bar", baseValue: 0,
           styles: ({ current }, _indicator, { ohlc }) => {
             const c = current.kLineData;
             return { color: !c || c.close === c.open ? ohlc.noChangeColor : c.close > c.open ? ohlc.upColor : ohlc.downColor };
           },
         };
       }
-      return { key: o.key, title: `${o.name}: `, type: "bar", baseValue: 0, styles };
+      return { key: o.key, type: "bar", baseValue: 0, styles };
     }
     if (o.style === "points") {
-      return { key: o.key, title: `${o.name}: `, type: "circle", styles };
+      return { key: o.key, type: "circle", styles };
     }
-    return { key: o.key, title: `${o.name}: `, type: "line", styles };
+    return { key: o.key, type: "line", styles };
   });
 
+  // Seules les deux barres participent à l’échelle tant que les courbes
+  // complémentaires ne sont pas demandées. Les séries restent calculées.
+  const barres = liquidations ? figures.filter(f => f.type === "bar") : figures;
   registerIndicator<AxiomPoint>({
     name,
     shortName: def.name, // repli ; le libellé « EMA (20) » est passé par instance à create/override.
     series: seriesFor(def),
     // Précision d'axe/légende par def (undefined => défaut KLineChart = 4) : évite les
     // décimales absurdes des oscillateurs bornés comme le RSI « 66.0000 » (audit #9).
-    precision: def.precision,
+    precision: def.id === "fundingRate" ? 6 : def.id === "liquidationsOi" ? 5 : def.precision,
     // Abréviation K/M/B réservée aux defs listés : les autres gardent l'affichage par défaut.
     ...(ABREGER_GRANDS_NOMBRES.has(def.id) ? { shouldFormatBigNumber: true } : {}),
-    figures,
+    figures: barres,
+    ...(liquidations ? { regenerateFigures: ([courbes]: boolean[]) => courbes ? figures : barres } : {}),
     // calc PUR de mapping : lit la série calculée par @axiom/indicators (extendData),
     // alignée index-par-index sur dataList. Aucune math n'est refaite ici.
     calc: (dataList, indicator) => {
@@ -366,8 +381,37 @@ function ensureRegistered(def: IndicatorDef, name: string, instanceId: string): 
     // "pane" (ses annotations "prix" passent par les overlays, cf. annotationsPrix).
     // `return false` : KLineChart dessine ensuite les figures séries PAR-DESSUS
     // (comportement prod des triangles CVD S/P, orderflow.ts).
-    draw: ({ ctx, visibleRange, xAxis, yAxis, indicator }) => {
-      const annotations = (indicator.extendData as IndicatorResult | undefined)?.annotations;
+    draw: ({ ctx, visibleRange, xAxis, yAxis, indicator, barSpace, bounding }) => {
+      const resultat = indicator.extendData as IndicatorResult | undefined;
+      if (liquidations) {
+        const y = Math.round(yAxis.convertToPixel(0)) + 0.5;
+        ctx.save();
+        ctx.strokeStyle = lireTokenCanvas("--text-dim", "#999");
+        ctx.globalAlpha = 0.75;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(bounding.width, y);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // La compression et le régime sont des états, sans unité commune
+      // avec la courbe. Les plages actives restent visibles en fond.
+      const hash = def.id === "hashRibbons";
+      const etats = hash ? resultat?.series.regime : def.id === "ttmSqueeze" && resultat?.series.on;
+      if (etats) {
+        const positif = hash ? lireTokenCanvas("--up", "#10b981") : lireTokenCanvas("--ui-amber", "#f59e0b");
+        const negatif = hash ? lireTokenCanvas("--down", "#f43f5e") : "";
+        ctx.save();
+        ctx.globalAlpha = 0.18;
+        for (let i = visibleRange.from; i < visibleRange.to; i++) {
+          if (!etats[i]) continue;
+          ctx.fillStyle = etats[i] === 1 ? positif : negatif;
+          const x = xAxis.convertToPixel(i) - barSpace.halfBar;
+          ctx.fillRect(x, 0, barSpace.bar, bounding.height);
+        }
+        ctx.restore();
+      }
+      const annotations = resultat?.annotations;
       if (annotations === undefined) return false;
       dessinerAnnotationsPane(
         ctx,
@@ -381,14 +425,31 @@ function ensureRegistered(def: IndicatorDef, name: string, instanceId: string): 
       );
       return false;
     },
-    // Tooltip de pane : les textes de `infosSousReticule` (3 au plus), chacun coupé à un mot
-    // entier quand la rangée est plus étroite que lui (`rangeesMesurees`). Objet vide sans
-    // annotation ni texte.
+    // Priorité aux annotations sous le réticule (trois rangées au plus). Sinon,
+    // repère dans la teinte de la série, puis nom et chiffre dans l'encre du thème.
     createTooltipDataSource: ({ indicator, crosshair, yAxis, bounding, defaultStyles }) => {
-      const annotations = (indicator.extendData as IndicatorResult | undefined)?.annotations;
+      const { series, annotations } = (indicator.extendData as IndicatorResult | undefined) ?? {};
       const infos = annotations ? infosSousReticule(annotations, crosshair, paneHote, (v) => yAxis.convertToPixel(v)).infos : [];
-      if (infos.length === 0) return {} as IndicatorTooltipData;
-      return { values: rangeesMesurees(infos, bounding, defaultStyles).map((value) => ({ title: "", value })) } as IndicatorTooltipData;
+      if (infos.length > 0) {
+        return { values: rangeesMesurees(infos, bounding, defaultStyles).map((value) => ({ title: "", value })) } as IndicatorTooltipData;
+      }
+      const idx = crosshair.dataIndex;
+      const values: IndicatorTooltipData["values"] = [];
+      if (series && idx !== undefined && crosshair.kLineData) {
+        sortiesTracees.forEach((o, i) => {
+          if (liquidations && o.style === "line" && !indicator.calcParams?.[0]) return;
+          const value = valeurLegende(def, o, series, idx, indicator.precision, formatGrandNombre, bounding.width < LARGEUR_LEGENDE);
+          if (value === null) return;
+          const color = def.id === "volume" ? defaultStyles.tooltip.text.color : couleur(i);
+          const text = liquidations ? (o.key === "shorts" ? "▲ " : o.key === "longs" ? "▼ " : "━ ")
+            : def.id === "gmma" && o.key.startsWith("l") ? "┄ " : "● ";
+          const mesure = { title: { text, color }, value };
+          // Le haut de l’histogramme (shorts) se lit en premier sur les deux panneaux.
+          if (liquidations && o.key === "shorts") values.unshift(mesure);
+          else values.push(mesure);
+        });
+      }
+      return { values } as IndicatorTooltipData;
     },
   });
 
@@ -906,7 +967,9 @@ export class ChartIndicators {
       const created = this.chart.createIndicator(
         { name, shortName: `${libelleInstance(def, inst.params)}${suffix}`, extendData: result },
         true, // isStack : coexistence des overlays sur le pane prix.
-        { id: paneId, dragEnabled: true, minHeight: 60 }
+        // 35 px de marge avant mise à l'échelle donnent 24 px au-dessus
+        // de la courbe pour un panneau de 100 px, 21 px à son minimum de 60.
+        { id: paneId, dragEnabled: true, minHeight: 60, ...(estFluxLiquidations(def.id) ? { height: 152 } : {}), ...(def.pane === "separate" ? { gap: { top: 35 } } : {}) }
       );
       if (created) this.active.set(inst.instanceId, { paneId: created, name, key });
       if (created) this.annotationsPrix.appliquer(inst.instanceId, def, result.annotations, candles);

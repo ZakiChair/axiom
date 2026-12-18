@@ -9,6 +9,7 @@ import type { LiqDaemon, SanteLiquidationsDaemon } from "../data/daemon";
 import { SEUIL_COLLECTEUR_MUET_MS } from "../data/daemon";
 import {
   bucketsTemporels,
+  bucketsPrix,
   couvreFenetre,
   daemonVersEvenements,
   filtrerFenetre,
@@ -85,6 +86,31 @@ describe("bucketsTemporels", () => {
   it("paramètres dégénérés (nBuckets < 1 ou fenêtre vide) → []", () => {
     expect(bucketsTemporels([ev({})], 0, 100, 0)).toEqual([]);
     expect(bucketsTemporels([ev({})], 100, 100, 4)).toEqual([]);
+  });
+});
+
+describe("bucketsPrix", () => {
+  it("range chaque prix publié une fois et conserve les tranches vides", () => {
+    const tranches = bucketsPrix([
+      ev({ price: 104, side: "short", usd: 40 }),
+      ev({ price: 100, usd: 5 }),
+      ev({ price: 102, side: "short", usd: 20 }),
+      ev({ price: 100.25, usd: 11 }),
+      ev({ price: 99, approx: true }),
+    ], 5);
+    expect(tranches.map(t => t.min)).toEqual([100, 101, 102, 103, 104]);
+    expect(tranches.map(t => [t.longUsd, t.shortUsd])).toEqual([[16, 0], [0, 0], [0, 20], [0, 0], [0, 40]]);
+    expect(tranches.at(-1)?.max).toBe(105);
+  });
+  it("distingue un prix unique du manque d’observations", () => {
+    expect(bucketsPrix([ev({ price: 0 }), ev({ price: NaN })], 32)).toEqual([]);
+    expect(bucketsPrix([ev({}), ev({ side: "short" })], 32)).toEqual([{ min: 100, max: 100, longUsd: 100, shortUsd: 100 }]);
+  });
+  it("préserve les deux côtés aux limites décimales et les petits prix", () => {
+    const tranches = bucketsPrix([ev({ price: .00000012 }), ev({ price: .00000015, side: "short" })], 4);
+    expect(tranches.length).toBeLessThanOrEqual(4);
+    expect(tranches[0]?.longUsd).toBe(100);
+    expect(tranches.at(-1)?.shortUsd).toBe(100);
   });
 });
 

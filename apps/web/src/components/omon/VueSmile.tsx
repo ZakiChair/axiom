@@ -4,14 +4,17 @@
  * Bloc TOUJOURS monté (visibilité en CSS via `visible`, pas d'unmount) : le canvas porte les
  * listeners natifs de useDomaineZoom, câblés au montage — un unmount/remount au changement d'onglet
  * les perdrait. TOUTE la logique (state, mémos, effets, useDomaineZoom, handlers) reste dans
- * l'orchestrateur ; ce fichier ne reçoit que des props. ZÉRO changement de rendu.
+ * l'orchestrateur ; ce fichier ne reçoit que des props.
  */
+import type { PointMouvementAttendu } from "../../data/mouvementAttendu";
+import type { MarcheOptions } from "../../data/marcheOptions";
+import { LectureSmile } from "./LectureSmile";
 import type { Skew25d } from "../../data/skew";
 import type { LectureProbasNiveau } from "../../data/probaImplicite";
-import { formatUsd, formatDec, formatPct, formatPourcentage, formatEntier } from "../../lib/format";
-import { TuileStat, ErreurBloc, NoteSource, Fraicheur, InfobulleGraphe, Input } from "../ui";
+import { formatUsd, formatDec, formatPourcentage, formatEntier } from "../../lib/format";
+import { TuileStat, InfobulleGraphe, Input } from "../ui";
 import { formatStrike } from "./dessins";
-import { formatUsdExact } from "./format";
+import { formatPointsIv, formatUsdExact } from "./format";
 
 /** Point du smile survolé — calls et puts sont deux OptionPoint séparés, d'où jusqu'à 4 lignes
  *  (plus les deux probabilités implicites au strike survolé). */
@@ -27,9 +30,6 @@ export interface SurvolSmile extends LectureProbasNiveau {
 
 interface Props {
   visible: boolean;
-  loading: boolean;
-  majTs: number | null;
-  erreur: string | null;
   refCanvas: React.RefObject<HTMLCanvasElement>;
   survolSmile: SurvolSmile | null;
   onSurvolSmile: (e: React.MouseEvent<HTMLCanvasElement>) => void;
@@ -41,7 +41,10 @@ interface Props {
   pcRatio: number;
   skew25: Skew25d | null;
   pcVolRatio: number;
-  notionnelOi: number;
+  mouvement: PointMouvementAttendu | undefined;
+  resume: MarcheOptions;
+  devise: "BTC" | "ETH";
+  selection: boolean;
   /** Niveau saisi (texte brut) ; vide = niveauDefaut. */
   niveauProba: string;
   onNiveauProba: (v: string) => void;
@@ -55,9 +58,6 @@ const formatProba = (p: number | null): string => formatPourcentage(p === null ?
 
 export function VueSmile({
   visible,
-  loading,
-  majTs,
-  erreur,
   refCanvas,
   survolSmile,
   onSurvolSmile,
@@ -69,32 +69,32 @@ export function VueSmile({
   pcRatio,
   skew25,
   pcVolRatio,
-  notionnelOi,
+  mouvement,
+  resume,
+  devise,
+  selection,
   niveauProba,
   onNiveauProba,
   niveauDefaut,
   lectureProba,
 }: Props) {
   return (
-    <div className={visible ? undefined : "hidden"}>
-      <div className="mb-3 flex items-center justify-between text-[11px] text-text-dim">
-        <span>Smile IV mark (calls / puts)</span>
-        <Fraicheur loading={loading} majTs={majTs} />
+    <div className={visible && selection ? "omon-smile" : "hidden"}>
+      <LectureSmile mouvement={mouvement} skew={skew25} />
+      <div className="omon-cle">
+        <h3>Volatilité implicite par prix d’exercice</h3>
+        <span className="omon-call">Call · droit d’achat</span>
+        <span className="omon-put">Put · droit de vente</span>
       </div>
-
-      {erreur && (
-        <div className="mb-3">
-          <ErreurBloc>{erreur}</ErreurBloc>
-        </div>
-      )}
-
       <div className="rounded-md border border-border bg-bg p-2">
         <div className="relative">
           <canvas
             ref={refCanvas}
-            className="h-[200px] w-full"
+            className="omon-graphe w-full"
+            role="img"
+            aria-label="Volatilité implicite annualisée des calls et puts par prix d’exercice en dollars"
             onPointerDown={onSurvolSmile}
-              onPointerMove={onSurvolSmile}
+            onPointerMove={onSurvolSmile}
             onPointerLeave={(event) => { if (event.pointerType !== "touch") onSortieSmile(); }}
           />
           {survolSmile && (
@@ -103,8 +103,8 @@ export function VueSmile({
               largeurGraphe={survolSmile.largeur}
               titre={`Strike ${formatStrike(survolSmile.strike)}`}
               lignes={[
-                { label: "IV call", valeur: formatPourcentage(survolSmile.ivCall, 1), couleur: "var(--up)" },
-                { label: "IV put", valeur: formatPourcentage(survolSmile.ivPut, 1), couleur: "var(--down)" },
+                { label: "IV call", valeur: formatPourcentage(survolSmile.ivCall, 1), couleur: "var(--serie-1)" },
+                { label: "IV put", valeur: formatPourcentage(survolSmile.ivPut, 1), couleur: "var(--serie-2)" },
                 { label: "OI call", valeur: formatDec(survolSmile.oiCall, 2) },
                 { label: "OI put", valeur: formatDec(survolSmile.oiPut, 2) },
                 { label: "P(clôture > K à T)", valeur: formatProba(survolSmile.pCloture) },
@@ -114,103 +114,69 @@ export function VueSmile({
           )}
         </div>
       </div>
-      <div className="mt-1 flex items-center gap-4 text-[10px] text-text-dim">
-        <span className="flex items-center gap-1">
-          <span className="inline-block h-1.5 w-3 rounded bg-up" />
-          calls
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="inline-block h-1.5 w-3 rounded bg-down" />
-          puts
-        </span>
+      <p className="omon-aide">L’axe vertical montre la volatilité annualisée. Les courbes se superposent quand les deux valeurs sont égales.</p>
+      <h3>Clôture au-dessus d’un niveau</h3>
+      <p className="omon-aide">Le prix des options donne une mesure risque-neutre, pas une probabilité réelle.</p>
+      <div className="omon-niveau">
+        <Input type="number" aria-label="Niveau de prix"
+          placeholder={niveauDefaut === null ? "niveau (USD)" : String(niveauDefaut)}
+          value={niveauProba}
+          onChange={(e) => onNiveauProba(e.target.value)} />
+        <TuileStat disposition="inline" label="P(clôture > K à T), risque-neutre"
+          valeur={formatProba(lectureProba.pCloture)}
+          title={`P(toucher avant T), modèle log-normal : ${formatProba(lectureProba.pToucher)}`} />
       </div>
-
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <TuileStat disposition="inline" label="Max pain" valeur={formatUsdExact(maxPain)} />
-        <TuileStat disposition="inline" label="Sous-jacent" valeur={formatUsdExact(underlying)} />
-        {/* DVOL + IV Rank appariés dans la même ligne de la grille 2 colonnes (IV Rank
-            « à côté de » DVOL) — Put/Call décalé après pour laisser la paire ensemble. */}
-        <TuileStat disposition="inline" label="DVOL" valeur={formatPourcentage(dvol, 1)} />
-        <div title="percentile du DVOL sur 90 j">
-          <TuileStat
-            disposition="inline"
-            label="IV Rank (90 j)"
-            valeur={formatEntier(dvolIvRank)}
-            couleur={
-              dvolIvRank === null
-                ? undefined
-                : dvolIvRank >= 80
-                  ? "var(--down)"
-                  : dvolIvRank <= 20
-                    ? "var(--up)"
-                    : undefined
-            }
-          />
+      <details className="omon-aide">
+        <summary>Comment lire ces estimations ?</summary>
+        <p>Le straddle additionne les prix modèles du call et du put les plus proches du prix à terme. La fourchette représente ce prix à terme plus ou moins ce coût. Ce ne sont ni des limites de prix, ni un intervalle de confiance.</p>
+        <p>Les deltas mesurent la sensibilité du prix de l’option au sous-jacent. Le skew 25Δ compare les volatilités des options les plus proches des deltas +0,25 et −0,25 selon le modèle de Black-Scholes.</p>
+        <p>K désigne le niveau saisi en dollars et T l’échéance. Si le champ est vide, K prend le prix à terme arrondi. Un tiret remplace une valeur hors de la grille de prix.</p>
+        <p>La méthode de Breeden-Litzenberger utilise les pentes des prix modèles Deribit convertis par le prix à terme. Les probabilités interpolées entre milieux des intervalles sont bornées entre 0 et 1 et rendues décroissantes.</p>
+        <p>L’infobulle estime aussi le contact avant l’échéance avec un modèle log-normal sans dérive, 2·Φ(−|ln(K/S)| / (σ ATM·√T)). S = prix courant approché par le prix à terme de la première échéance. Ce modèle peut surestimer le taux de contact observé.</p>
+      </details>
+      <h3>Échéance sélectionnée</h3>
+      <div className="omon-reperes">
+        <div>
+          <span>Volatilité annualisée au terme</span>
+          <b>{formatPourcentage(mouvement?.ivAtm, 1)}</b>
+          Près du prix à terme de {formatUsdExact(underlying)}.
         </div>
-        <TuileStat
-          disposition="inline"
-          label="Put/Call (OI)"
-          valeur={formatDec(pcRatio, 2)}
-          couleur={Number.isFinite(pcRatio) ? (pcRatio > 1 ? "var(--down)" : "var(--up)") : undefined}
-        />
-        <TuileStat
-          disposition="inline"
-          label="Skew 25Δ (RR)"
-          valeur={formatPct(skew25?.rr25 ?? null, 1)}
-          couleur={
-            skew25 && skew25.rr25 !== 0
-              ? skew25.rr25 > 0
-                ? "var(--up)"
-                : "var(--down)"
-              : undefined
-          }
-        />
-        <TuileStat
-          disposition="inline"
-          label="P/C (Vol) (toutes éch.)"
-          valeur={formatDec(pcVolRatio, 2)}
-          couleur={
-            Number.isFinite(pcVolRatio) ? (pcVolRatio > 1 ? "var(--down)" : "var(--up)") : undefined
-          }
-        />
-        <TuileStat disposition="inline" label="Notionnel OI (toutes éch.)" valeur={formatUsd(notionnelOi)} />
-        {/* Probabilité implicite d'un niveau : P(clôture) en tuile, P(toucher) en infobulle
-            (maths et lectures distinctes, jamais présentées côte à côte comme équivalentes). */}
-        <div className="col-span-2 flex items-center gap-2">
-          <Input
-            type="number"
-            aria-label="Niveau de prix"
-            placeholder={niveauDefaut === null ? "niveau (USD)" : String(niveauDefaut)}
-            value={niveauProba}
-            onChange={(e) => onNiveauProba(e.target.value)}
-            className="w-28"
-          />
-          <div className="flex-1">
-            <TuileStat
-              disposition="inline"
-              label="P(clôture > K à T), risque-neutre"
-              valeur={formatProba(lectureProba.pCloture)}
-              title={`P(toucher avant T), modèle log-normal : ${formatProba(lectureProba.pToucher)}`}
-            />
-          </div>
+        <div>
+          <span>Positions ouvertes · put / call</span>
+          <b>{formatDec(pcRatio, 2)}</b>
+          {Number.isFinite(pcRatio)
+            ? Math.abs(pcRatio - 1) < 0.005 ? "Les volumes ouverts sont proches."
+              : pcRatio > 1 ? "Plus de puts que de calls ouverts." : "Plus de calls que de puts ouverts."
+            : "Rapport indisponible."}
+        </div>
+        <div>
+          <span>Écart de volatilité à 25Δ</span>
+          <b>{formatPointsIv(skew25?.rr25)}</b>
+          Volatilité du call moins celle du put, à delta comparable.
+        </div>
+        <div>
+          <span>Max pain</span>
+          <b>{formatUsdExact(maxPain)}</b>
+          Prix qui minimise le versement total à l’échéance. Aucune cible de cours.
         </div>
       </div>
-
-      <div className="mt-3">
-        <NoteSource>
-          Max pain calculé côté client (min. de valeur intrinsèque versée aux détenteurs).
-          Skew 25Δ = IV(call 25Δ) − IV(put 25Δ), deltas Black-Scholes côté client
-          (négatif = puts chers). Données Deribit, ~1 min.
-        </NoteSource>
-        <NoteSource>
-          P(clôture &gt; K à T) : Breeden-Litzenberger, pentes des prix de call entre strikes voisins
-          affectées au milieu de l&apos;intervalle, interpolées, bornées à [0 ; 1], monotonie imposée ; marks
-          Deribit × forward (surface modèle, pas des cotations) ; mesure risque-neutre, pas une
-          probabilité réelle ; « — » hors de la grille de strikes. Niveau vide = forward de l&apos;échéance
-          arrondi. P(toucher avant T), en infobulle : modèle log-normal sans dérive,
-          2·Φ(−|ln(K/S)| / σ ATM·√T), S = prix courant (forward de l&apos;échéance la plus proche, ≈ index),
-          qui surestime en pratique le taux de contact observé.
-        </NoteSource>
+      <h3>Où se concentrent les positions ouvertes ?</h3>
+      {resume.dominante ? <p className="omon-aide">
+        Le <b>{new Date(resume.dominante.expiryMs).toLocaleDateString("fr-FR", { dateStyle: "long", timeZone: "UTC" })}</b> regroupe
+        {" "}<b>{formatPourcentage(resume.dominante.partOiPct, 1)}</b> de l’intérêt ouvert connu sur les options inverses {devise} de Deribit.
+        {" "}{resume.oiUsd === null ? "Valorisation en dollars indisponible." : <>Valeur notionnelle de toutes les échéances combinées · <b>{formatUsd(resume.oiUsd)}</b>.</>}
+      </p> : <p className="omon-aide">Concentration indisponible.</p>}
+      <div className="omon-reperes">
+        <div>
+          <span>Volatilité à 30 jours · DVOL</span>
+          <b>{formatPourcentage(dvol, 1)}</b>
+          {dvolIvRank === null ? "Rang sur 90 jours indisponible." : `Sur 90 jours, ${formatEntier(dvolIvRank)} % des relevés sont inférieurs à cette valeur.`}
+        </div>
+        <div>
+          <span>Volumes sur 24 h · put / call</span>
+          <b>{formatDec(pcVolRatio, 2)}</b>
+          Ce rapport compare les échanges sur toutes les échéances.
+        </div>
       </div>
     </div>
   );

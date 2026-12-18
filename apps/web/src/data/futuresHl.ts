@@ -132,6 +132,13 @@ export function adresseHlValide(v: unknown): v is string {
   return typeof v === "string" && /^0x[a-f0-9]{40}$/i.test(v);
 }
 
+/** Le collecteur local indexe les contrats sous leur base USDT, avec quelques alias ×1 000. */
+export function symboleLocalHl(coin: string): string | null {
+  if (/^k(PEPE|SHIB|BONK|FLOKI|LUNC)$/.test(coin)) return `1000${coin.slice(1)}USDT`;
+  return /^[A-Z0-9]{2,10}$/.test(coin) && !/^1000(PEPE|SHIB|BONK|FLOKI|LUNC)$/.test(coin)
+    ? `${coin}USDT` : null;
+}
+
 /** Marchés actifs avec mark valide. Conserve les noms natifs, par exemple kPEPE. */
 export async function chargerMarchesHl(signal: AbortSignal): Promise<MarcheHl[]> {
   const brut = await info({ type: "metaAndAssetCtxs" }, signal);
@@ -159,24 +166,29 @@ export async function chargerMarchesHl(signal: AbortSignal): Promise<MarcheHl[]>
   return marches;
 }
 
-function execution(v: Record<string, unknown>, coin: string) {
+type Lecture = "activite" | "clotures";
+
+function execution(v: Record<string, unknown>, coin: string, lecture: Lecture) {
   const { time, tid } = v;
   if (v.coin !== coin || typeof time !== "number" || !Number.isSafeInteger(time)
     || typeof tid !== "number" || !Number.isSafeInteger(tid) || tid < 0) return null;
   const prix = positif(v.px);
   const quantite = positif(v.sz);
   if (!prix || !quantite || !Number.isFinite(prix * quantite)) return null;
-  return { coin, temps: time, id: `${coin}:${tid}`, prix, quantite, notionnel: prix * quantite };
+  // Une exécution se reconnaît par l’actif, le bloc et le tid. Conserver les
+  // identifiants historiques de FUT pour les sélections et filtres existants.
+  const id = lecture === "clotures" ? `${coin}:${time}:${tid}` : `${coin}:${tid}`;
+  return { coin, temps: time, id, prix, quantite, notionnel: prix * quantite };
 }
 
 /** Classe acheteurs et vendeurs par notionnel observé, sans déduire leur position du trade. */
-function echantillon(brut: unknown, coin: string): string[] {
+function echantillon(brut: unknown, coin: string, lecture: Lecture): string[] {
   if (!Array.isArray(brut)) throw new Error("Hyperliquid · transactions récentes indisponibles.");
   const volumes = new Map<string, number>();
   const vus = new Set<string>();
   for (const ligne of brut) {
     if (!objet(ligne) || !Array.isArray(ligne.users)) continue;
-    const trade = execution(ligne, coin);
+    const trade = execution(ligne, coin, lecture);
     if (!trade || vus.has(trade.id)) continue;
     vus.add(trade.id);
     const comptes = ligne.users.filter(adresseHlValide).map(u => u.toLowerCase());
@@ -213,18 +225,23 @@ function positionsCompte(brut: unknown, coin: string, adresse: string): Position
  * destiné à l'affichage et peut décrire le liquidé même côté contrepartie.
  */
 function ajouterHistorique(r: ActiviteHl, brut: unknown, coin: string, adresse: string,
-  liquidations: Map<string, LiquidationHl>, compteUnique: boolean): void {
+  liquidations: Map<string, LiquidationHl>, compteUnique: boolean, lecture: Lecture): void {
   if (!Array.isArray(brut)) return;
-  r.nbHistoriquesLus++;
+  let lisible = brut.length === 0;
   // userFillsByTime : 2 000 lignes par page, 10 000 accessibles, tous actifs confondus.
   if (brut.length >= MAX_FILLS) r.tronque = true;
   const vus = new Set<string>();
   for (const ligne of brut) {
     if (!objet(ligne) || typeof ligne.coin !== "string") { r.tronque = true; continue; }
-    if (ligne.coin !== coin) continue;
-    const f = execution(ligne, coin);
+    if (ligne.coin !== coin) {
+      if (ligne.coin.trim()) lisible = true;
+      else if (lecture === "clotures") r.tronque = true;
+      continue;
+    }
+    const f = execution(ligne, coin, lecture);
     const avant = nombre(ligne.startPosition);
     if (!f || avant === null || (ligne.side !== "A" && ligne.side !== "B")) { r.tronque = true; continue; }
+    lisible = true;
     if (f.temps < r.debut || f.temps > r.fin || vus.has(f.id)) continue;
     vus.add(f.id);
     const sens = ligne.side === "B" ? "long" : "short";
@@ -234,12 +251,22 @@ function ajouterHistorique(r: ActiviteHl, brut: unknown, coin: string, adresse: 
     const liquide = objet(ligne.liquidation) ? ligne.liquidation.liquidatedUser : null;
     const forcee = sortie > 0 && adresseHlValide(liquide) && liquide.toLowerCase() === adresse;
 
+    if (lecture === "clotures") {
+      // Le sens vient de la position initiale et du côté de l’exécution. Un
+      // libellé de liquidation sans compte attribuable interdit une conclusion.
+      if (!reduit || sortie < Math.abs(avant) || forcee) continue;
+      const dir = typeof ligne.dir === "string" ? ligne.dir : "";
+      const doute = (ligne.liquidation != null || /liquidat/i.test(dir)) && !adresseHlValide(liquide);
+      if (doute || /\badl\b|de[\s-]*leverag/i.test(dir)) { r.tronque = true; continue; }
+    }
+
     if (sortie > 0) {
       r.mouvements.push({
         ...f, id: `${f.id}:${adresse}:sortie`, adresse, sens: oppose, quantite: sortie, notionnel: f.prix * sortie,
         action: sortie === Math.abs(avant) ? "cloture" : "reduction", liquidation: forcee,
       });
     }
+    if (lecture === "clotures") continue;
     const entree = f.quantite - sortie;
     if (entree > 0) {
       r.mouvements.push({
@@ -254,6 +281,7 @@ function ajouterHistorique(r: ActiviteHl, brut: unknown, coin: string, adresse: 
       liquidations.set(f.id, { ...f, adresse: liquide.toLowerCase(), sens, contrepartie: true });
     }
   }
+  if (lisible || lecture === "activite") r.nbHistoriquesLus++;
 }
 
 /**
@@ -262,9 +290,18 @@ function ajouterHistorique(r: ActiviteHl, brut: unknown, coin: string, adresse: 
  * Chaque compte est traité séparément pour pouvoir s'arrêter dès un HTTP 429.
  */
 export async function chargerActiviteHl(coin: string, signal: AbortSignal, adresse?: string): Promise<ActiviteHl> {
+  return lireComptes(coin, signal, "activite", adresse);
+}
+
+/** Même échantillon public que FUT, sans les requêtes d’état des positions. */
+export function chargerFermeturesHl(coin: string, signal: AbortSignal): Promise<ActiviteHl> {
+  return lireComptes(coin, signal, "clotures");
+}
+
+async function lireComptes(coin: string, signal: AbortSignal, lecture: Lecture, adresse?: string): Promise<ActiviteHl> {
   if (!coinValide(coin)) throw new Error("Actif Hyperliquid invalide.");
   if (adresse !== undefined && !adresseHlValide(adresse)) throw new Error("Adresse publique invalide.");
-  const adresses = adresse ? [adresse.toLowerCase()] : echantillon(await info({ type: "recentTrades", coin }, signal), coin);
+  const adresses = adresse ? [adresse.toLowerCase()] : echantillon(await info({ type: "recentTrades", coin }, signal), coin, lecture);
   const fin = Date.now();
   const debut = fin - HEURE;
   const r: ActiviteHl = {
@@ -274,15 +311,15 @@ export async function chargerActiviteHl(coin: string, signal: AbortSignal, adres
   const liquidations = new Map<string, LiquidationHl>();
   for (const user of adresses) {
     const [etat, fills] = await Promise.allSettled([
-      info({ type: "clearinghouseState", user }, signal).then(brut => positionsCompte(brut, coin, user)),
+      lecture === "activite" ? info({ type: "clearinghouseState", user }, signal).then(brut => positionsCompte(brut, coin, user)) : null,
       info({ type: "userFillsByTime", user, startTime: debut, endTime: fin, aggregateByTime: false }, signal),
     ]);
     signal.throwIfAborted();
-    if (etat.status === "fulfilled") {
+    if (etat.status === "fulfilled" && etat.value) {
       r.positions.push(...etat.value);
       r.nbPositionsLues++;
     }
-    if (fills.status === "fulfilled") ajouterHistorique(r, fills.value, coin, user, liquidations, !!adresse);
+    if (fills.status === "fulfilled") ajouterHistorique(r, fills.value, coin, user, liquidations, !!adresse, lecture);
     if (Date.now() < pauseJusqua) { r.limite = true; break; }
   }
   if (adresses.length && !r.nbPositionsLues && !r.nbHistoriquesLus) {

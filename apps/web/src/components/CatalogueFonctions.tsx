@@ -1,10 +1,11 @@
-import { useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { useMobileLayout } from "../hooks/useMobileLayout";
 import { IS_VERCEL } from "../lib/deployment";
 import { normaliser } from "./indicateurAlias";
 import { TerminalIcon } from "./TerminalIcon";
 import type { entreeNeuve, SECTIONS_FONCTIONS } from "./Toolbar";
 import { Badge, LARGEUR_MNEMONIQUE } from "./ui";
+import { USAGES_FONCTIONS } from "./usagesFonctions";
 import "./catalogues.css";
 
 interface Props {
@@ -30,23 +31,30 @@ const raccourcis = [
 
 export default function CatalogueFonctions({ sections, estNeuve, fermer }: Props) {
   const mobile = useMobileLayout();
+  const prefixe = useId();
   const [recherche, rechercher] = useState("");
   const [famille, choisir] = useState("");
   const liste = useRef<HTMLDivElement>(null);
   const terme = normaliser(recherche);
   const mots = terme.split(" ");
-  // Un code exact passe en tête, notamment FUND avant FUNDX.
-  const exact = (f: { mnemonique: string }) => Number(f.mnemonique.toLowerCase() === terme);
-  const groupes = sections.map(({ groupe, entrees }) => ({
-    groupe,
-    entrees: entrees.filter((f) => {
-      const texte = normaliser([f.mnemonique, f.libelle, groupe].join(" "));
-      return mots.every((mot) => texte.includes(mot));
-    }).sort((a, b) => exact(b) - exact(a)),
-  }));
-  const visibles = groupes
-    .filter((s) => (!famille || s.groupe === famille) && s.entrees.length)
-    .sort((a, b) => Number(b.entrees.some(exact)) - Number(a.entrees.some(exact)));
+  // Entrée ouvre la première ligne. Un code exact (FUND avant FUNDX), puis
+  // un nom, priment sur une simple mention dans l'usage, même entre familles.
+  const contient = (texte: string) => mots.every((mot) => texte.includes(mot));
+  const visibles = sections
+    .filter((s) => !famille || s.groupe === famille)
+    .map(({ groupe, entrees }) => {
+      const lignes = entrees.flatMap((f) => {
+        const usage = USAGES_FONCTIONS[f.mnemonique];
+        const nom = normaliser(`${f.mnemonique} ${f.libelle}`);
+        const texte = `${nom} ${normaliser(groupe)}`;
+        if (!contient(`${texte} ${normaliser(usage ?? "")}`)) return [];
+        const rang = f.mnemonique.toLowerCase() === terme ? 0 : contient(nom) ? 1 : contient(texte) ? 2 : 3;
+        return [{ f, usage, rang, id: `${prefixe}-${f.mnemonique}` }];
+      }).sort((a, b) => a.rang - b.rang);
+      return { groupe, entrees: lignes, rang: lignes[0]?.rang ?? Infinity };
+    })
+    .filter((s) => s.entrees.length)
+    .sort((a, b) => a.rang - b.rang);
   const nombre = visibles.reduce((total, s) => total + s.entrees.length, 0);
   const familles = ["", ...sections.map((s) => s.groupe)];
 
@@ -63,7 +71,7 @@ export default function CatalogueFonctions({ sections, estNeuve, fermer }: Props
     <>
       <label className="catalogue-recherche">
         <TerminalIcon name="search" />
-        <input type="search" aria-label="Rechercher une fonction" placeholder={mobile ? "Fonction ou code" : "Rechercher une fonction ou un code"}
+        <input type="search" aria-label="Rechercher une fonction" placeholder={mobile ? "Nom, code ou usage" : "Rechercher par nom, code ou usage"}
           autoFocus={!mobile} autoComplete="off" spellCheck={false} value={recherche}
           onChange={(e) => rechercher(e.target.value)} onKeyDown={surTouche} />
         <span role="status">{nombre} <span>fonction{nombre === 1 ? "" : "s"}</span></span>
@@ -105,17 +113,21 @@ export default function CatalogueFonctions({ sections, estNeuve, fermer }: Props
           {visibles.map(({ groupe, entrees }) => (
             <div key={groupe}>
               <h3 className="catalogue-groupe">{groupe}</h3>
-              {entrees.map((f) => (
+              {entrees.map(({ f, usage, id }) => (
                 <button key={f.mnemonique} type="button" role="menuitem"
+                  aria-labelledby={`${id}-code ${id}-nom`} aria-describedby={`${id}-usage`}
                   onClick={() => { f.ouvrir(); fermer(); }}>
-                  <span className={LARGEUR_MNEMONIQUE}>{f.mnemonique}</span>
-                  <span>{f.libelle}</span>
-                  {IS_VERCEL && f.vercel !== undefined && f.vercel !== "full" && (
-                    <Badge ton={f.vercel === "unusable" ? "down" : "warn"}>
-                      {f.vercel === "unusable" ? "UNUSABLE" : "PARTIAL"}
-                    </Badge>
-                  )}
-                  {estNeuve(f) && <Badge ton="accent">nouveau</Badge>}
+                  <span id={`${id}-code`} className={LARGEUR_MNEMONIQUE}>{f.mnemonique}</span>
+                  <span id={`${id}-nom`} className="fonction-nom">
+                    <span>{f.libelle}</span>
+                    {IS_VERCEL && f.vercel !== undefined && f.vercel !== "full" && (
+                      <Badge ton={f.vercel === "unusable" ? "down" : "warn"}>
+                        {f.vercel === "unusable" ? "UNUSABLE" : "PARTIAL"}
+                      </Badge>
+                    )}
+                    {estNeuve(f) && <Badge ton="accent">nouveau</Badge>}
+                  </span>
+                  <span id={`${id}-usage`} className="fonction-usage">{usage}</span>
                 </button>
               ))}
             </div>

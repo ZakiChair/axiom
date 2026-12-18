@@ -27,7 +27,7 @@ export const halfTrend: IndicatorDef = {
   ],
   outputs: [
     { key: "line", name: "HalfTrend", style: "line" },
-    { key: "direction", name: "Direction", style: "line" },
+    { key: "direction", name: "Direction", style: "line", masquee: true },
   ],
   calc(candles, params) {
     const amplitude = Math.max(1, Math.floor(Number(params.amplitude) || 2));

@@ -21,6 +21,8 @@ export function normaliser(texte: string): string {
     .trim();
 }
 
+const clotures = ["long cloture", "longs clotures", "short cloture", "shorts clotures", "clotures hors liquidation"];
+
 /** Termes français par `defId`. Un même indicateur peut en porter plusieurs. */
 export const ALIAS_INDICATEURS: Readonly<Record<string, readonly string[]>> = {
   // Moyennes — la famille la plus cherchée, et la moins trouvable.
@@ -64,6 +66,10 @@ export const ALIAS_INDICATEURS: Readonly<Record<string, readonly string[]>> = {
   roc: ["taux de variation", "momentum", "variation"],
   momentum: ["elan", "momentum"],
   adx: ["force de la tendance", "tendance", "directionnel"],
+
+  // Liquidations et relevé de clôtures du même panneau.
+  liqParBougie: clotures,
+  liquidationsOi: clotures,
 
   // Volume et flux d'ordres.
   volume: ["volume", "quantite echangee"],

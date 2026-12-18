@@ -47,6 +47,7 @@ import { JeuxIndicateurs } from "./JeuxIndicateurs";
 import { raisonUnusableIndicateur } from "../lib/indicatorUsability";
 import { filtrerCatalogueIndicateurs } from "../lib/indicatorMenuFilters";
 import { InstanceParamsEditor } from "./InstanceParamsEditor";
+import { LectureIndicateur } from "./LectureIndicateur";
 
 /** Catalogue du menu Indicateurs : TOUT sauf les stratégies (foyer exclusif — menu Stratégies). */
 export const INDICATEURS_ANALYSE = INDICATORS.filter((d) => d.category !== "strategy");
@@ -261,7 +262,7 @@ export function IndicatorMenu() {
     const raison = raisonUnusableIndicateur(def, { exchange, symbol, timeframe });
     if (raison !== null) return raison;
     if (def.pane !== "overlay" && plafondPanesAtteint(panesActifs, paneMaxCourant)) {
-      return `${paneMaxCourant} panes maximum à cette hauteur de fenêtre : fermez-en un, agrandissez la fenêtre, ou choisissez un indicateur qui se pose sur les prix`;
+      return `Limite de ${paneMaxCourant} panneau${paneMaxCourant > 1 ? "x" : ""} atteinte. Fermez un panneau ou agrandissez la fenêtre.`;
     }
     return null;
   };
@@ -428,52 +429,54 @@ export function IndicatorMenu() {
                     const isEditing = editingId === inst.instanceId;
                     return (
                       <div key={inst.instanceId} className="rounded hover:bg-neutral-800/60">
-                        <div className="indicateur-actif">
-                          <span className="min-w-0 flex-1">
-                            {label}
-                            {def && <small>{def.pane === "overlay" ? "Sur le prix" : "Panneau séparé"}</small>}
-                          </span>
-                          <button
-                            type="button"
-                            title="Dupliquer"
-                            aria-label="Dupliquer"
-                            onClick={() => duplicate(inst.instanceId)}
-                            className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-100"
-                          >
-                            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-                              <rect x="6" y="6" width="11" height="11" rx="2" /><path d="M3 13V4q0-1 1-1h9" />
-                            </svg>
-                          </button>
-                          {def && def.inputs.length > 0 && (
+                        <LectureIndicateur def={def} actif={label}>
+                          <div className="indicateur-actif">
+                            <span className="min-w-0 flex-1">
+                              {label}
+                              {def && <small>{def.pane === "overlay" ? "Sur le prix" : "Panneau séparé"}</small>}
+                            </span>
                             <button
                               type="button"
-                              title="Éditer les paramètres"
-                              aria-label="Éditer les paramètres"
-                              aria-expanded={isEditing}
-                              ref={isEditing ? editionRef : null}
-                              onClick={() =>
-                                setEditingId((cur) => (cur === inst.instanceId ? null : inst.instanceId))
-                              }
-                              className={`rounded px-1 hover:bg-neutral-700 hover:text-neutral-100 ${
-                                isEditing ? "text-accent" : "text-neutral-400"
-                              }`}
+                              title="Dupliquer"
+                              aria-label="Dupliquer"
+                              onClick={() => duplicate(inst.instanceId)}
+                              className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-100"
                             >
-                              <TerminalIcon name="settings" size={16} />
+                              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                                <rect x="6" y="6" width="11" height="11" rx="2" /><path d="M3 13V4q0-1 1-1h9" />
+                              </svg>
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            title="Retirer"
-                            aria-label="Retirer"
-                            onClick={() => {
-                              if (editingId === inst.instanceId) setEditingId(null);
-                              remove(inst.instanceId);
-                            }}
-                            className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-down"
-                          >
-                            ×
-                          </button>
-                        </div>
+                            {def && def.inputs.length > 0 && (
+                              <button
+                                type="button"
+                                title="Éditer les paramètres"
+                                aria-label="Éditer les paramètres"
+                                aria-expanded={isEditing}
+                                ref={isEditing ? editionRef : null}
+                                onClick={() =>
+                                  setEditingId((cur) => (cur === inst.instanceId ? null : inst.instanceId))
+                                }
+                                className={`rounded px-1 hover:bg-neutral-700 hover:text-neutral-100 ${
+                                  isEditing ? "text-accent" : "text-neutral-400"
+                                }`}
+                              >
+                                <TerminalIcon name="settings" size={16} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Retirer"
+                              aria-label="Retirer"
+                              onClick={() => {
+                                if (editingId === inst.instanceId) setEditingId(null);
+                                remove(inst.instanceId);
+                              }}
+                              className="rounded px-1 text-neutral-400 hover:bg-neutral-700 hover:text-down"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </LectureIndicateur>
                         {isEditing && def && (
                           <InstanceParamsEditor
                             def={def}
@@ -566,39 +569,41 @@ export function IndicatorMenu() {
                             exchange !== "binance" || !OCN_PERIODS.has(timeframe);
                           const ocnTitle =
                             exchange !== "binance"
-                              ? "Open interest disponible uniquement sur Binance"
+                              ? "Intérêt ouvert disponible uniquement sur Binance"
                               : !OCN_PERIODS.has(timeframe)
-                                ? "Nécessite un timeframe entre 5m et 1d"
+                                ? "Choisissez un intervalle entre 5 min et 1 jour"
                                 : ocnActif
                                   ? "Retirer l'overlay OCN"
                                   : "Afficher l'overlay OCN (active l'orderflow)";
                           return (
-                            <button
-                              type="button"
-                              data-item-indicateur=""
-                              title={ocnTitle}
-                              disabled={ocnDisabled}
-                              onClick={() => {
-                                if (ocnDisabled) return;
-                                const suivant = !ocnActif;
-                                setOcn(suivant);
-                                if (suivant && !orderflowEnabled) setOrderflowEnabled(true);
-                              }}
-                              className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
-                                ocnDisabled
-                                  ? "cursor-not-allowed text-neutral-600"
-                                  : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
-                              }`}
-                            >
-                              <span aria-hidden className="indicateur-ajout">{ocnActif ? "✓" : "+"}</span>
-                              <span className="min-w-0 flex-1">Open/Close Net (OCN)</span>
-                              {ocnActif && (
-                                <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">
-                                  actif
-                                </span>
-                              )}
-                              <span className="indicateur-position">prix</span>
-                            </button>
+                            <LectureIndicateur def={{ id: "ocn", name: "Open/Close Net (OCN)" }} raison={ocnDisabled ? ocnTitle : null}>
+                              <button
+                                type="button"
+                                data-item-indicateur=""
+                                title={ocnTitle}
+                                disabled={ocnDisabled}
+                                onClick={() => {
+                                  if (ocnDisabled) return;
+                                  const suivant = !ocnActif;
+                                  setOcn(suivant);
+                                  if (suivant && !orderflowEnabled) setOrderflowEnabled(true);
+                                }}
+                                className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
+                                  ocnDisabled
+                                    ? "cursor-not-allowed text-neutral-600"
+                                    : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
+                                }`}
+                              >
+                                <span aria-hidden className="indicateur-ajout">{ocnActif ? "✓" : "+"}</span>
+                                <span className="min-w-0 flex-1">Open/Close Net (OCN)</span>
+                                {ocnActif && (
+                                  <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">
+                                    actif
+                                  </span>
+                                )}
+                                <span className="indicateur-position">prix</span>
+                              </button>
+                            </LectureIndicateur>
                           );
                         })()}
 
@@ -616,29 +621,30 @@ export function IndicatorMenu() {
                               const disabled = raisonUnusable !== null;
                               const favori = favoris.includes(def.id);
                               return (
-                                <div key={def.id} className="flex items-center gap-0.5">
-                                  <button
-                                    type="button" data-item-indicateur="" data-exact={cat === "exact" ? "" : undefined}
-                                    aria-label={`Ajouter ${def.name}`}
-                                    title={raisonUnusable ?? "Ajouter une instance"} disabled={disabled}
-                                    onClick={() => { if (!disabled) ajouterIndicateurAvecRecent(def.id); }}
-                                    className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
-                                      disabled ? "cursor-not-allowed text-neutral-600" : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
-                                    }`}
-                                  >
-                                    <span aria-hidden className="indicateur-ajout">+</span>
-                                    <span className="min-w-0 flex-1">{def.name}</span>
-                                    {raisonUnusable !== null && <span className="shrink-0 rounded bg-down/15 px-1 text-[9px] tracking-wider text-down">UNUSABLE</span>}
-                                    {count > 0 && <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">{count}</span>}
-                                    <span className="indicateur-position">{def.pane === "overlay" ? "prix" : "panneau"}</span>
-                                  </button>
-                                  <button type="button" aria-label={`${favori ? "Retirer" : "Ajouter"} ${def.name} ${favori ? "des" : "aux"} favoris`}
-                                    aria-pressed={favori} onClick={() => basculerFavori(def.id)}
-                                    className={`rounded px-1.5 py-1 text-sm hover:bg-neutral-700 ${favori ? "text-accent" : "text-neutral-500"}`}
-                                    title={favori ? "Retirer des favoris" : "Ajouter aux favoris"}>
-                                    {favori ? "★" : "☆"}
-                                  </button>
-                                </div>
+                                <LectureIndicateur key={def.id} def={def} raison={raisonUnusable}>
+                                  <div className="flex min-w-0 items-center gap-0.5">
+                                    <button
+                                      type="button" data-item-indicateur="" data-exact={cat === "exact" ? "" : undefined}
+                                      aria-label={`Ajouter ${def.name}`}
+                                      title={raisonUnusable ?? "Ajouter une instance"} disabled={disabled}
+                                      onClick={() => { if (!disabled) ajouterIndicateurAvecRecent(def.id); }}
+                                      className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm ${
+                                        disabled ? "cursor-not-allowed text-neutral-600" : "cursor-pointer text-neutral-200 hover:bg-neutral-800"
+                                      }`}
+                                    >
+                                      <span aria-hidden className="indicateur-ajout">+</span>
+                                      <span className="min-w-0 flex-1">{def.name}</span>
+                                      {count > 0 && <span className="rounded bg-accent/20 px-1 text-[10px] text-accent">{count}</span>}
+                                      <span className="indicateur-position">{def.pane === "overlay" ? "prix" : "panneau"}</span>
+                                    </button>
+                                    <button type="button" aria-label={`${favori ? "Retirer" : "Ajouter"} ${def.name} ${favori ? "des" : "aux"} favoris`}
+                                      aria-pressed={favori} onClick={() => basculerFavori(def.id)}
+                                      className={`rounded px-1.5 py-1 text-sm hover:bg-neutral-700 ${favori ? "text-accent" : "text-neutral-500"}`}
+                                      title={favori ? "Retirer des favoris" : "Ajouter aux favoris"}>
+                                      {favori ? "★" : "☆"}
+                                    </button>
+                                  </div>
+                                </LectureIndicateur>
                               );
                             })}
                           </div>

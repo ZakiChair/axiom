@@ -44,7 +44,6 @@ import {
   fetchLongShortRatioHistory,
   fetchPredictedFundingRate,
   groupLiquidationBuckets,
-  type LiquidationBucket,
 } from "../data/coinalyze";
 import {
   actifPerpDe,
@@ -69,7 +68,7 @@ import {
   formatDec,
   formatDelai,
   formatFunding,
-  formatHeure,
+  formatHeureMinute,
   formatPourcentage,
   formatUsd,
   formatUsdSigne,
@@ -87,6 +86,8 @@ import {
   texteAprFunding,
   texteProchainReglement,
 } from "./derivativesWindow.util";
+import { TableTriable } from "./TableTriable";
+import { LiquidationsDerives } from "./LiquidationsDerives";
 import { SectionOiPerpsDex } from "./OiPerpsDexSection";
 import { SectionFluxTakers } from "./FluxTakersSection";
 import { BadgeFiabilite, BarreProgression, EnTeteFenetre, ErreurBloc, Fraicheur, TuileStat, RefBadge, SansCle, Select, Vide } from "./ui";
@@ -95,16 +96,11 @@ import { BadgeFiabilite, BarreProgression, EnTeteFenetre, ErreurBloc, Fraicheur,
 const LS_PERIOD = "5min";
 const LIQ_WINDOW_MS = 60 * 60 * 1000; // 1 h de liquidations récentes.
 const REFRESH_MS = 60_000; // ~1 min (respecte le rate-limit).
-const MAX_LIQ_ROWS = 8;
 /** Fenêtre des sparklines OI/funding (tendance récente, pas l'historique complet du chart). */
 const SPARK_WINDOW_MS = 2 * 60 * 60 * 1000; // 2 h à 5 min ≈ 24 points.
-/** Libellé humain de l'intervalle d'agrégation des liquidations (affiché dans l'étiquette). */
-const LIQ_INTERVAL_LABEL = "5 min";
 /** Sentiment perp Binance (fapi, SANS clé) : période d'agrégation et profondeur des sparklines. */
 const BIN_PERIOD = "5m" as const;
 const BIN_LIMIT = 30;
-/** Nombre de buckets de liquidations affichés dans le mini-histogramme bicolore. */
-const LIQ_BARS = 24;
 
 /** Ratio L/S + Net Long/Short % (« 1.87 · Net +30% ») d'un point Binance (longAccount = fraction). */
 function formatRatioBreakdown(p: BinanceRatioPoint | undefined): string {
@@ -128,44 +124,6 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
   return (
     <svg width={width} height={height} className="shrink-0" aria-hidden="true">
       <polyline points={points} fill="none" stroke={color} strokeWidth={1.2} strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/**
- * Mini-histogramme BICOLORE divergent des liquidations par bucket : longs liquidés
- * vers le HAUT (rouge), shorts liquidés vers le BAS (vert), normalisés au plus gros
- * bucket affiché. Cohérent avec le code couleur de la table (long=rouge, short=vert).
- */
-function LiquidationBars({ buckets }: { buckets: LiquidationBucket[] }) {
-  const width = 372;
-  const height = 48;
-  const mid = height / 2;
-  const shown = buckets.slice(-LIQ_BARS);
-  const max = Math.max(1, ...shown.map((b) => Math.max(b.longUsd, b.shortUsd)));
-  const step = width / Math.max(shown.length, 1);
-  const barW = Math.max(1, step - 1.5);
-  return (
-    <svg
-      width="100%"
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-      className="block text-text-dim"
-    >
-      <line x1={0} y1={mid} x2={width} y2={mid} stroke="currentColor" strokeOpacity={0.2} />
-      {shown.map((b, i) => {
-        const x = i * step;
-        const longH = (b.longUsd / max) * (mid - 1);
-        const shortH = (b.shortUsd / max) * (mid - 1);
-        return (
-          <g key={b.time}>
-            {longH > 0 && <rect x={x} y={mid - longH} width={barW} height={longH} fill="var(--down)" />}
-            {shortH > 0 && <rect x={x} y={mid} width={barW} height={shortH} fill="var(--up)" />}
-          </g>
-        );
-      })}
     </svg>
   );
 }
@@ -251,7 +209,7 @@ export function DerivativesWindow() {
   const [predicted, setPredicted] = useState<FundingRate | undefined>();
   const [ls, setLs] = useState<LongShortRatio | undefined>();
   const [lsSpark, setLsSpark] = useState<number[]>([]);
-  const [liqs, setLiqs] = useState<Liquidation[]>([]);
+  const [liqs, setLiqs] = useState<Liquidation[] | null>([]);
   const [oiSpark, setOiSpark] = useState<number[]>([]);
   const [fundingSpark, setFundingSpark] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -469,7 +427,7 @@ export function DerivativesWindow() {
       setOi(oiR.status === "fulfilled" ? oiR.value : undefined);
       setFunding(fR.status === "fulfilled" ? fR.value : undefined);
       setLs(lsR.status === "fulfilled" && lsR.value !== null ? lsR.value : undefined);
-      setLiqs(liqR.status === "fulfilled" && liqR.value !== null ? liqR.value : []);
+      setLiqs(liqR.status === "fulfilled" ? liqR.value : null);
       setOiSpark(
         oiHistR.status === "fulfilled"
           ? oiHistR.value.map((p) => p.oiUsd).filter(Number.isFinite)
@@ -567,11 +525,7 @@ export function DerivativesWindow() {
     [oiExData],
   );
 
-  const recentLiqs = liqs.slice(-MAX_LIQ_ROWS).reverse();
-  // Buckets long/short pour l'histogramme bicolore (dérivés des liquidations déjà chargées).
-  const liqBuckets = useMemo(() => groupLiquidationBuckets(liqs), [liqs]);
-  const totalLongLiq = liqBuckets.reduce((s, b) => s + b.longUsd, 0);
-  const totalShortLiq = liqBuckets.reduce((s, b) => s + b.shortUsd, 0);
+  const liqBuckets = useMemo(() => groupLiquidationBuckets(liqs ?? []), [liqs]);
 
   // Sparklines du sentiment perp Binance (dérivées légères, ≤ 30 pts, sans mémo).
   const globalLsSpark = globalLs.map((p) => p.ratio);
@@ -825,7 +779,7 @@ export function DerivativesWindow() {
                   comme un fait complet (doctrine doc 02). */}
               <section className="rounded-md border border-border bg-bg">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-                  <span className="text-[10px] uppercase tracking-wide text-text-dim">
+                  <span className="text-sm font-semibold">
                     {marcheLiq !== null && marcheLiq !== marche
                       ? `Liquidations récentes · ${LIBELLE_PLACE_PERP[marcheLiq.place]}`
                       : "Liquidations récentes"}
@@ -838,48 +792,35 @@ export function DerivativesWindow() {
                     {LIBELLE_PLACE_PERP[marcheLiq.place]}.
                   </div>
                 )}
-                {liqBuckets.length > 0 && (
-                  <div className="border-b border-border px-3 py-2">
-                    <div className="mb-1 flex items-baseline justify-between text-[11px]">
-                      <span className="tabular-nums text-down">Longs {formatUsd(totalLongLiq)}</span>
-                      <span className="tabular-nums text-up">Shorts {formatUsd(totalShortLiq)}</span>
-                    </div>
-                    <LiquidationBars buckets={liqBuckets} />
-                  </div>
+                {marcheLiq === null ? (
+                  <Vide>Liquidations non couvertes par Coinalyze pour {LIBELLE_PLACE_PERP[marche.place]}.</Vide>
+                ) : liqs === null ? (
+                  <Vide>Impossible de charger les liquidations sur la dernière heure.</Vide>
+                ) : liqBuckets.length === 0 ? (
+                  <Vide>{loading ? "Chargement des liquidations…" : "Aucune liquidation remontée par Coinalyze sur la dernière heure."}</Vide>
+                ) : (
+                  <>
+                    <LiquidationsDerives buckets={liqBuckets} />
+                    <details className="border-t border-border px-3 py-2 text-xs">
+                      <summary className="cursor-pointer">Montants par tranche de 5 min</summary>
+                      <TableTriable
+                        ariaLabel="Liquidations par tranche de cinq minutes"
+                        lignes={liqBuckets.slice().reverse()}
+                        cle={b => String(b.time)}
+                        colonnes={[
+                          { id: "heure", label: "Début", largeur: "46px", rendu: b => formatHeureMinute(b.time) },
+                          { id: "short", label: "Shorts", largeur: "76px", align: "right",
+                            rendu: b => <span className="text-up">{formatUsd(b.shortUsd)}</span> },
+                          { id: "long", label: "Longs", largeur: "76px", align: "right",
+                            rendu: b => <span className="text-down">{formatUsd(b.longUsd)}</span> },
+                        ]}
+                      />
+                    </details>
+                  </>
                 )}
-                <div className="max-h-60 overflow-y-auto">
-                  {marcheLiq === null ? (
-                    <div className="px-3 py-2">
-                      <Vide>
-                        Liquidations non couvertes par Coinalyze pour {LIBELLE_PLACE_PERP[marche.place]}.
-                      </Vide>
-                    </div>
-                  ) : recentLiqs.length === 0 ? (
-                    <div className="px-3 py-2">
-                      <Vide>
-                        Aucune liquidation remontée par Coinalyze sur la dernière heure.
-                      </Vide>
-                    </div>
-                  ) : (
-                    recentLiqs.map((l, i) => (
-                      <div
-                        key={`${l.time}-${l.side}-${i}`}
-                        className="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3 px-3 py-1.5 text-[11px]"
-                      >
-                        <span className="tabular-nums text-text-dim">{formatHeure(l.time)}</span>
-                        <span
-                          className={`font-medium uppercase ${l.side === "long" ? "text-down" : "text-up"}`}
-                        >
-                          {l.side}
-                        </span>
-                        <span className="text-right tabular-nums text-text">{formatUsd(l.qtyUsd)}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-                <p className="border-t border-border px-3 py-2 text-[10px] leading-snug text-text-dim">
-                  Liquidations échantillonnées / cumul approx. — Coinalyze agrège par intervalle
-                  ({LIQ_INTERVAL_LABEL}) ; pas d'événements unitaires ni de prix.
+                <p className="border-t border-border px-3 py-2 text-xs leading-relaxed text-text-dim">
+                  Coinalyze · cumul partiel sur 1 h, en dollars. Le graphique couvre les tranches du premier au dernier montant rapporté, en heure locale.
+                  Le dernier intervalle peut encore évoluer. Le prix des liquidations individuelles est inconnu.
                 </p>
               </section>
             </div>

@@ -196,8 +196,8 @@ export class CandleReadout {
       let bas = bound.top + bound.height;
       if (avecTexte) {
         // Large et haut, l'encart reste dans la zone libre du pane. En bas : au-dessus du bouton
-        // « Indicateurs (n) », toujours affiché quand un texte l'est (`overlayLegend.ts` : à 32 px
-        // du bas du conteneur, haut de 2,75 rem, soit 44 px au plus et 40 px mesurés au téléphone ;
+        // « Indicateurs (n) », toujours affiché quand un texte l'est (`overlayLegend.ts` : à
+        // 4 px du bas du prix et au moins 32 px du bas du conteneur, haut de 44 px au plus ;
         // il reste 4 à 8 px). En haut : sous l'ordonnée de l'infobulle (`hautInfobullePrix`), qui
         // est le bas de l'en-tête tant que « Détails » est fermé, ou ouvert dans le tiers haut du
         // pane. LIMITE : panneau « Détails » plus bas que ce tiers (pane court), l'infobulle s'arrête
@@ -209,12 +209,13 @@ export class CandleReadout {
         // pane voisin et, sur les écrans les plus courts, sur le bouton (mesures au contrat,
         // section du 12 novembre 2026, « Encart en paysage »).
         haut += this.chart.getStyles().candle.tooltip.offsetTop;
-        // Panneau « Indicateurs (n) » déplié : il monte depuis ces 80 px, l'encart s'arrête à son
+        // Panneau « Indicateurs (n) » déplié : il monte depuis le bouton, l'encart s'arrête à son
         // haut (replié ou au bureau, sa hauteur est nulle). Sans place au-dessus, le panneau passe
         // DEVANT l'encart (`overlayLegend.ts`) : l'encart ne capte pas les touchers, un bouton
         // caché dessous resterait actif.
         const panneau = this.container.querySelector<HTMLElement>("[data-overlay-legend]");
-        bas = Math.min(bas, this.container.clientHeight - 80 - (panneau ? panneau.offsetHeight : 0));
+        // Même ancrage que dans OverlayLegend, plus la réserve du bouton (48 px).
+        bas = Math.min(bas - 52, this.container.clientHeight - 80) - (panneau ? panneau.offsetHeight : 0);
         // Pile d'avis (`Toasts.tsx`) : un avis d'alerte reste jusqu'au toucher, par-dessus le
         // graphe. L'encart s'arrête 4 px au-dessus d'elle. Il se replace à l'image qui suit un
         // changement des alertes (pose, « Annuler », déclenchement : `relire`, appelé par

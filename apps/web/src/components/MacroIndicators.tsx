@@ -1,30 +1,9 @@
-/**
- * Contenu de l'onglet « Macro » du menu Indicateurs (ex-panneau « Masse monétaire »
- * de la sidebar droite, déplacé pour ne plus consommer de place latérale).
- *
- * Affiche trois mesures de liquidité, toutes via des fournisseurs gratuits :
- *   1. Cap. totale crypto (CoinGecko)      — INSTANTANÉ (le gratuit ne donne qu'un point).
- *   2. Supply agrégée stablecoins (DefiLlama) — série journalière → valeur + var. 30 j + mini-trend.
- *   3. M2 US (FRED, clé optionnelle)        — série hebdo → valeur + var. 30 j + mini-trend.
- *
- * Chaque case à cocher pilote `macroOverlayStore`, donc le pane macro du graphe
- * (chart/macro.ts) — c'est ce qui fait de ces mesures des INDICATEURS et justifie
- * leur place dans ce menu plutôt que dans la sidebar.
- *
- * La case M2 reste disponible sans clé personnelle en local quand le proxy injecte
- * `FRED_API_KEY`. Sur Vercel, aucun secret partagé n'est exposé : une clé personnelle est
- * requise et la case reste désactivée tant qu'elle manque.
- *
- * Donnée BASSE fréquence : un fetch à l'ouverture + rafraîchissement périodique LARGE
- * (~15 min) + bouton de refresh manuel. Ces séries peuvent vivre dans le state React
- * (sanctionné par data/macro/types.ts — rien à voir avec les flux tick haute fréquence).
- *
- * GRACIEUX : chaque source est récupérée indépendamment (Promise.allSettled) ; un échec
- * affiche un message inline sur SA ligne sans bloquer les autres.
+/** Mesures de liquidité de l’onglet Macro. Le graphe et cet onglet partagent
+ * les relevés de capitalisation de macroHistory. Les deux autres sources se
+ * rafraîchissent indépendamment des bougies, à l’ouverture et toutes les 15 min.
  */
 import { useEffect, useState } from "react";
 import { useStore } from "zustand";
-import { lireTokensCanvas } from "../lib/canvasTokens";
 import { formatHeureMinute, formatPct, formatUsd } from "../lib/format";
 import type { MacroSeries } from "../data/macro";
 import { fredM2WeeklyProvider, stablecoinsSupplyProvider } from "../data/macro";
@@ -36,122 +15,84 @@ import { macroOverlayStore, type MacroOverlayId } from "../store/macro-overlays"
 const REFRESH_MS = 15 * 60_000; // ~15 min.
 /** Fenêtre d'historique récupérée pour les séries (var. + mini-trend). */
 const FETCH_WINDOW_MS = 200 * 24 * 60 * 60 * 1000; // ~200 jours.
-/** Fenêtre de calcul de la variation affichée. */
-const VARIATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // 30 jours.
-/** Nombre de points max du mini-trend (sparkline). */
-const SPARK_POINTS = 40;
+const JOUR = 86_400_000;
 
-/** Dernier point d'une série triée croissante (ou undefined si vide). */
-function lastValue(series: MacroSeries): number | undefined {
-  const p = series.length > 0 ? series[series.length - 1] : undefined;
-  return p?.value;
+/** Même référence qu’auparavant (dernier point à J−30 ou avant, à défaut
+ * le premier disponible). La courbe et le pourcentage couvrent le même intervalle. */
+function comparaison(serie: MacroSeries) {
+  const fin = serie.at(-1);
+  if (!fin) return null;
+  let i = 0;
+  while (i + 1 < serie.length && serie[i + 1]!.time <= fin.time - 30 * JOUR) i++;
+  const debut = serie[i]!;
+  const duree = fin.time - debut.time;
+  if (duree <= 0 || !Number.isFinite(duree) || !debut.value) return null;
+  const pct = ((fin.value - debut.value) / debut.value) * 100;
+  if (!Number.isFinite(pct)) return null;
+  const periode = duree >= JOUR
+    ? (duree / JOUR).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " j"
+    : duree >= 3_600_000
+      ? (duree / 3_600_000).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " h"
+      : Math.max(1, Math.round(duree / 60_000)) + " min";
+  const points = serie.slice(i);
+  const valeurs = points.map(p => p.value);
+  const min = Math.min(...valeurs);
+  const amplitude = Math.max(...valeurs) - min;
+  const trace = points.map(p => {
+    const x = (p.time - debut.time) / duree * 84;
+    const y = amplitude ? 22 - 20 * (p.value - min) / amplitude : 12;
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  return { pct, periode, trace };
 }
 
-/**
- * Variation en % sur ~`windowMs` : compare le dernier point au dernier point
- * antérieur ou égal à (dernier.time − windowMs), à défaut au premier point.
- * Indépendant de l'échelle des valeurs (utilisable sur valeurs brutes).
- */
-function changePct(series: MacroSeries, windowMs: number): number | undefined {
-  const last = series.length > 0 ? series[series.length - 1] : undefined;
-  if (!last) return undefined;
-  const refTime = last.time - windowMs;
-  let ref = series[0]; // MacroPoint | undefined (noUncheckedIndexedAccess)
-  for (const p of series) {
-    if (p.time <= refTime) ref = p;
-    else break;
-  }
-  if (!ref || ref.value === 0 || !Number.isFinite(ref.value)) return undefined;
-  return ((last.value - ref.value) / ref.value) * 100;
-}
-
-/**
- * Couleur JS d'un mini-trend, lue sur le thème courant AU RENDU (les SVG ne
- * voient pas les classes Tailwind). Repli sur --text-dim quand la variation
- * est absente ; les hex de repli couvrent le cas où un token serait vide.
- */
-function couleurTrend(pct: number | undefined): string {
-  const { "--up": up, "--down": down, "--text-dim": dim } = lireTokensCanvas([
-    "--up",
-    "--down",
-    "--text-dim",
-  ]);
-  if (pct === undefined || !Number.isFinite(pct)) return dim || "#737373";
-  return pct >= 0 ? up || "#34d399" : down || "#f87171";
-}
-
-/** Mini-trend SVG (polyline) — rien si moins de 2 points. */
-function Sparkline({ values, color }: { values: number[]; color: string }) {
-  if (values.length < 2) return null;
-  const w = 60;
-  const h = 18;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const points = values
-    .map((v, i) => {
-      const x = (i / (values.length - 1)) * w;
-      const y = h - ((v - min) / span) * h;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-  return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-      <polyline points={points} fill="none" stroke={color} strokeWidth={1} strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/** Une mesure macro : libellé, valeur, variation + mini-trend optionnels, erreur inline. */
-function Measure({
-  label,
-  note,
-  value,
-  pct,
-  spark,
-  error,
-  active,
-  onToggle,
-}: {
+function Measure({ label, description, serie, active, onToggle, error, ouvrirReglages, echelle = 1 }: {
   label: string;
-  note?: string;
-  value: string;
-  pct?: number;
-  spark?: number[];
+  description: string;
+  serie: MacroSeries;
+  active: boolean;
+  onToggle: () => void;
   error?: string | null;
-  active?: boolean;
-  onToggle?: () => void;
+  ouvrirReglages?: () => void;
+  echelle?: number;
 }) {
+  const fin = serie.at(-1);
+  const variation = comparaison(serie);
   return (
-    <div className="px-3 py-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <label className="flex items-center gap-1.5 text-[11px] text-text-dim">
-          {onToggle && (
-            <input
-              type="checkbox"
-              checked={active ?? false}
-              onChange={onToggle}
-              className="h-3 w-3 accent-accent"
-            />
-          )}
-          <span>{label}</span>
+    <div className="border-t border-border px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <label className="flex min-h-8 cursor-pointer items-center gap-2 font-semibold">
+          <input type="checkbox" checked={active} disabled={!!ouvrirReglages} onChange={onToggle}
+            className="h-4 w-4 accent-accent disabled:cursor-not-allowed disabled:opacity-40" />
+          {label}
         </label>
-        {note && <span className="text-[10px] text-text-dim/70">{note}</span>}
+        {fin && <span className="text-xs text-text-dim">
+          {new Date(fin.time).toLocaleDateString("fr-FR", { timeZone: "UTC", dateStyle: "medium" })}
+        </span>}
       </div>
-      <div className="mt-0.5 flex items-end justify-between gap-2">
-        <span className="tabular-nums text-base text-text">{value}</span>
-        <div className="flex items-center gap-2">
-          {pct !== undefined && (
-            <span className={`tabular-nums text-[11px] ${pct >= 0 ? "text-up" : "text-down"}`}>
-              {formatPct(pct)}
+      <p className="text-xs leading-relaxed text-text-dim">{description}</p>
+      {ouvrirReglages ? (
+        <button type="button" onClick={ouvrirReglages} className="mt-2 text-accent hover:underline">
+          Clé FRED — Réglages ⚙
+        </button>
+      ) : (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+          <strong className="text-lg font-semibold">{formatUsd(fin ? fin.value * echelle : undefined)}</strong>
+          {variation ? (
+            <span className={`flex flex-wrap items-center gap-2 ${variation.pct > 0 ? "text-up" : variation.pct < 0 ? "text-down" : "text-text-dim"}`}>
+              <span>{formatPct(variation.pct)} <span className="text-xs text-text-dim">sur {variation.periode}</span></span>
+              <svg width="86" height="24" viewBox="-1 0 86 24" aria-hidden="true">
+                <polyline points={variation.trace} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
+              </svg>
+            </span>
+          ) : fin && (
+            <span className="text-xs text-text-dim">
+              {serie.length === 1 ? "Un seul relevé · variation indisponible" : "Variation indisponible"}
             </span>
           )}
-          {spark && spark.length >= 2 && (
-            <Sparkline values={spark} color={couleurTrend(pct)} />
-          )}
         </div>
-      </div>
-      {error && <div className="mt-0.5 text-[11px] text-down">{error}</div>}
+      )}
+      {error && <p className="mt-1 text-xs text-warn">{error}</p>}
     </div>
   );
 }
@@ -203,7 +144,7 @@ export function MacroIndicators({ onOuvrirReglages }: { onOuvrirReglages: () => 
 
       if (sR.status === "fulfilled") {
         setStables(sR.value);
-        setErrStables(null);
+        setErrStables(sR.value.length ? null : "Aucun relevé de stablecoins disponible.");
       } else {
         setErrStables("Stablecoins indisponibles pour le moment.");
       }
@@ -212,7 +153,7 @@ export function MacroIndicators({ onOuvrirReglages }: { onOuvrirReglages: () => 
         if (mR.status === "fulfilled") {
           setM2(mR.value);
           setErrM2(
-            mR.value.length === 0 ? "M2 indisponible pour le moment (clé FRED invalide ?)." : null,
+            mR.value.length === 0 ? "Aucun relevé M2 disponible." : null,
           );
         } else {
           setErrM2("M2 indisponible pour le moment.");
@@ -238,120 +179,32 @@ export function MacroIndicators({ onOuvrirReglages }: { onOuvrirReglages: () => 
     };
   }, [hasKey, refreshTick]);
 
-  // Valeurs dérivées des séries.
-  // Cap. totale crypto : reconstruite depuis les snapshots persistés (évolution locale).
-  const totalSeries: MacroSeries = snapshots.map((s) => ({ time: s.t, value: s.total }));
-  const totalValue = lastValue(totalSeries);
-  const totalPct = changePct(totalSeries, VARIATION_WINDOW_MS);
-  const totalSpark = totalSeries.slice(-SPARK_POINTS).map((p) => p.value);
-
-  const stablesValue = lastValue(stables);
-  const stablesPct = changePct(stables, VARIATION_WINDOW_MS);
-  const stablesSpark = stables.slice(-SPARK_POINTS).map((p) => p.value);
-
-  const m2Last = lastValue(m2);
-  const m2Pct = changePct(m2, VARIATION_WINDOW_MS);
-  const m2Spark = m2.slice(-SPARK_POINTS).map((p) => p.value);
-
+  const totalSeries = snapshots.map((s) => ({ time: s.t, value: s.total }));
   return (
-    <div className="flex-1 overflow-y-auto">
-      {/* En-tête : rôle de l'onglet + refresh manuel (ex-`action` de SidebarSection).
-          Libellé court à dessein : au-delà, il passe sur deux lignes dans le panneau
-          (w-72) et bouscule l'horodatage de mise à jour — constaté à l'écran. */}
-      <div className="flex items-baseline justify-between gap-2 border-b border-border px-3 py-1.5">
-        <span className="shrink-0 text-[11px] text-text-dim">Tracer sur le graphe</span>
-        <button
-          type="button"
-          onClick={() => {
-            setRefreshTick((t) => t + 1);
-            void recordGlobalSnapshotNow();
-          }}
-          className="text-[10px] text-text-dim transition hover:text-text"
-          title="Rafraîchir maintenant"
-        >
-          {loading ? "maj…" : `maj ${updatedAt ? formatHeureMinute(updatedAt) : "—"} · ↻`}
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 px-4 py-1.5 text-xs text-text-dim">
+        <span>Cocher pour tracer en dollars</span>
+        <button type="button" onClick={() => {
+          setRefreshTick((t) => t + 1);
+          void recordGlobalSnapshotNow();
+        }} className="min-h-8 transition hover:text-text" title="Rafraîchir maintenant">
+          {loading ? "Chargement…" : `Actualiser · ${updatedAt ? formatHeureMinute(updatedAt) : "—"} ↻`}
         </button>
       </div>
-
-      {/* 1. Cap. totale crypto — série échantillonnée localement (le gratuit ne donne
-            qu'un instantané) : variation ~30 j + mini-trend se construisent dans le temps. */}
-      <Measure
-        label="Cap. totale crypto"
-        note={totalSeries.length < 2 ? "accumulation…" : "évolution locale"}
-        value={formatUsd(totalValue)}
-        pct={totalPct}
-        spark={totalSpark}
-        active={isMacroActive("crypto-total")}
-        onToggle={() => toggleMacro("crypto-total")}
-      />
-
-      {/* 2. Supply agrégée des stablecoins (DefiLlama). */}
-      <Measure
-        label="Stablecoins (supply)"
-        value={formatUsd(stablesValue)}
-        pct={stablesPct}
-        spark={stablesSpark}
-        error={errStables}
-        active={isMacroActive("stablecoins")}
-        onToggle={() => toggleMacro("stablecoins")}
-      />
-
-      {/* 3. M2 US (FRED) — valeur native en milliards $, re-mise à l'échelle pour l'affichage compact. */}
-      <div className="px-3 py-2">
-        <div className="flex items-baseline justify-between">
-          <label className="flex items-center gap-1.5 text-[11px] text-text-dim">
-            <input
-              type="checkbox"
-              checked={isMacroActive("m2")}
-              disabled={!hasKey}
-              onChange={() => {
-                if (hasKey) toggleMacro("m2");
-              }}
-              className="h-3 w-3 accent-accent disabled:cursor-not-allowed disabled:opacity-40"
-            />
-            <span>M2 (US · FRED)</span>
-          </label>
-        </div>
-
-        {!hasKey ? (
-          /* --- Sans clé FRED : renvoi vers les Réglages (le M2 reste optionnel, et
-                 l'overlay du graphe marche déjà via la clé de repli du proxy). --- */
-          <button
-            type="button"
-            onClick={onOuvrirReglages}
-            className="mt-1 text-[11px] text-accent hover:underline"
-          >
-            Clé FRED — Réglages ⚙
-          </button>
-        ) : (
-          /* --- Valeur M2 (milliards $ → $ absolu pour la notation compacte) --- */
-          <>
-            <div className="mt-0.5 flex items-end justify-between gap-2">
-              <span className="tabular-nums text-base text-text">
-                {formatUsd(m2Last === undefined ? undefined : m2Last * 1e9)}
-              </span>
-              <div className="flex items-center gap-2">
-                {m2Pct !== undefined && (
-                  <span
-                    className={`tabular-nums text-[11px] ${m2Pct >= 0 ? "text-up" : "text-down"}`}
-                  >
-                    {formatPct(m2Pct)}
-                  </span>
-                )}
-                {m2Spark.length >= 2 && (
-                  <Sparkline values={m2Spark} color={couleurTrend(m2Pct)} />
-                )}
-              </div>
-            </div>
-            {errM2 && <div className="mt-0.5 text-[11px] text-down">{errM2}</div>}
-          </>
-        )}
-      </div>
-
-      <p className="border-t border-border px-3 py-2 text-[10px] leading-snug text-text-dim">
-        Sources : CoinGecko (cap. crypto, échantillonnée localement — le gratuit n'a pas
-        d'historique, la courbe se construit dans le temps), DefiLlama (stablecoins), FRED
-        (M2 US). Variation ~30 j. Données basse fréquence, maj ~15 min.
+      <Measure label="Cap. totale crypto" serie={totalSeries}
+        description="Valeur totale du marché crypto. Les relevés locaux de CoinGecko peuvent être complétés par l’historique reconstruit dans CAP."
+        active={isMacroActive("crypto-total")} onToggle={() => toggleMacro("crypto-total")} />
+      <Measure label="Stablecoins (supply)" serie={stables}
+        description="Valeur des stablecoins en circulation, toutes devises converties en dollars. DefiLlama, chaque jour."
+        error={errStables} active={isMacroActive("stablecoins")} onToggle={() => toggleMacro("stablecoins")} />
+      <Measure label="M2 (US · FRED)" serie={m2} echelle={1e9}
+        description="Masse monétaire des États-Unis. La série hebdomadaire conserve les variations saisonnières."
+        error={errM2} active={isMacroActive("m2")} onToggle={() => toggleMacro("m2")}
+        ouvrirReglages={hasKey ? undefined : onOuvrirReglages} />
+      <p className="border-t border-border px-4 py-3 text-xs leading-relaxed text-text-dim">
+        Chaque courbe miniature couvre la période indiquée à côté du pourcentage.
+        Sur le graphique principal, une ligne plate peut correspondre à un seul relevé.
+        B signifie milliard et T mille milliards.
       </p>
     </div>
   );

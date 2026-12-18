@@ -307,3 +307,17 @@ describe("lisibilité des nouvelles palettes", () => {
     for (const fond of ["--accent", ...actions]) verifier("--accent-ink", fond);
   });
 });
+
+describe("contraste des séries sur le graphique et dans les légendes", () => {
+  it.each(THEMES)("%s garde ses six séries lisibles sur les deux fonds", (id) => {
+    const selecteur = `:root[data-theme="${id}"]`;
+    const niveau = (nom: string) => luminance(extraireValeur(cssIndex, selecteur, nom) ?? "");
+    for (const fond of ["--bg", "--surface"]) {
+      const y = niveau(fond);
+      for (let n = 1; n <= 6; n++) {
+        const x = niveau("--serie-" + n);
+        expect((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05), `série ${n} sur ${fond}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});

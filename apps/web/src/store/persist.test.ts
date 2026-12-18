@@ -105,6 +105,7 @@ beforeEach(() => {
   liqMarksStore.getState().setActif(false);
   liqMarksStore.getState().setMode("intensite");
   liqMarksStore.getState().setBulles(true); // défaut ON
+  liqMarksStore.getState().setDensite("pics");
   liqEstStore.getState().setActif(false);
   hlLiqStore.getState().setActif(false);
   niveauxOverlaysStore.getState().setActif("niveauxCles", false);
@@ -441,6 +442,7 @@ describe("hydrateStores — état de session (toggles, comparaison, overlays, se
         liqHeatmap: true,
         liqHeatmapMode: "dominance",
         liqBulles: false,
+        liqDensite: "detail",
         liqEstimates: true,
         liqHl: true,
         niveauxCles: true,
@@ -465,6 +467,7 @@ describe("hydrateStores — état de session (toggles, comparaison, overlays, se
     expect(liqMarksStore.getState().actif).toBe(true);
     expect(liqMarksStore.getState().mode).toBe("dominance");
     expect(liqMarksStore.getState().bulles).toBe(false);
+    expect(liqMarksStore.getState().densite).toBe("detail");
     expect(liqEstStore.getState().actif).toBe(true);
     expect(hlLiqStore.getState().actif).toBe(true);
     expect(niveauxOverlaysStore.getState().niveauxCles).toBe(true);
@@ -494,6 +497,7 @@ describe("hydrateStores — état de session (toggles, comparaison, overlays, se
         orderflow: "oui", // pas un booléen -> ignoré (reste false)
         refSymbol: 42, // pas une chaîne -> ignoré (reste le défaut)
         liqHeatmapMode: "arc-en-ciel", // mode inconnu -> ignoré (reste intensite)
+        liqDensite: "faible",
         liqBulles: "oui", // pas un booléen -> ignoré (reste le défaut true)
         priceScale: "diagonale", // échelle inconnue -> ignorée (reste normal)
         macroOverlays: ["m2", "inexistant"], // "inexistant" filtré
@@ -514,6 +518,7 @@ describe("hydrateStores — état de session (toggles, comparaison, overlays, se
     expect(refSymbolStore.getState().refSymbol).toBe(REF_SYMBOL_DEFAUT);
     expect(liqMarksStore.getState().mode).toBe("intensite");
     expect(liqMarksStore.getState().bulles).toBe(true);
+    expect(liqMarksStore.getState().densite).toBe("pics");
     expect(priceScaleStore.getState().type).toBe("normal");
     expect(macroOverlayStore.getState().enabled).toEqual(["m2"]);
     expect(denominateurStore.getState().denominateur).toBe(DENOMINATEUR_DEFAUT);
@@ -532,6 +537,7 @@ describe("hydrateStores — état de session (toggles, comparaison, overlays, se
     liqMarksStore.getState().setActif(true);
     liqMarksStore.getState().setMode("dominance");
     liqMarksStore.getState().setBulles(false);
+    liqMarksStore.getState().setDensite("detail");
     hlLiqStore.getState().setActif(true);
     priceScaleStore.getState().setType("percentage");
     denominateurStore.getState().setDenominateur("SOL");
@@ -550,6 +556,7 @@ describe("hydrateStores — état de session (toggles, comparaison, overlays, se
     expect(raw.liqHeatmap).toBe(true);
     expect(raw.liqHeatmapMode).toBe("dominance");
     expect(raw.liqBulles).toBe(false);
+    expect(raw.liqDensite).toBe("detail");
     expect(raw.liqEstimates).toBe(false);
     expect(raw.liqHl).toBe(true);
     expect(raw.priceScale).toBe("percentage");

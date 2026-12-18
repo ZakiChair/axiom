@@ -203,55 +203,81 @@ test("VWAP puis pivots : veille entière, store réel, sans rechargement", async
 
 test("extension de session : chaque barre garde sa valeur d'indicateur pendant les pages", async ({ page }) => {
   // Volumes distincts par minute : une barre qui lirait la valeur d'une bougie plus ancienne se voit.
+  const volume = (time: number) => 100 + (time - VEILLE) / MINUTE;
   const tuple = (time: number) => {
     const t = tupleBinance(time);
-    t[5] = String(100 + ((time / MINUTE) % 800));
+    t[5] = String(volume(time));
     return t;
   };
   let pages = 0;
+  let reprendre!: () => void;
+  const pause = new Promise<void>(resolve => { reprendre = resolve; });
   await page.route("**/api.binance.com/api/v3/klines*", async (route) => {
     const url = new URL(route.request().url());
     const endRaw = url.searchParams.get("endTime");
     const limit = Number(url.searchParams.get("limit") ?? LIMIT_INITIAL);
     const lastOpen = endRaw === null ? PREMIER_INITIAL + (LIMIT_INITIAL - 1) * MINUTE : Math.floor(Number(endRaw) / MINUTE) * MINUTE;
     const n = Math.max(0, Math.min(limit, Math.floor((lastOpen - VEILLE) / MINUTE) + 1));
-    // Pages 2 et suivantes retenues : l'extension reste en cours assez longtemps pour être lue.
-    if (endRaw !== null && ++pages >= 2) await new Promise((r) => setTimeout(r, 2_500));
+    // Ne pas dépendre de la vitesse de dessin pendant la pagination.
+    if (endRaw !== null && ++pages >= 2) await pause;
     await route.fulfill({ json: Array.from({ length: n }, (_, i) => tuple(lastOpen - (n - 1 - i) * MINUTE)) });
   });
-  // Légendes dessinées sur canvas : titre puis valeur, relevés au dessin.
+  // Ne retenir que la légende du dernier dessin de chaque canevas. Le nom et
+  // la valeur sont maintenant tracés ensemble, en un seul appel à fillText.
+  type Lectures = { __volumes: WeakMap<HTMLCanvasElement, string> };
   await page.addInitScript(() => {
-    const textes: string[] = [];
-    (window as unknown as { __textes: string[] }).__textes = textes;
-    const dessiner = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (texte: string, ...reste: [number, number, number?]) {
-      textes.push(String(texte));
-      if (textes.length > 4_000) textes.splice(0, 2_000);
-      return dessiner.call(this, texte, ...reste);
+    const mesures = new WeakMap<HTMLCanvasElement, string>();
+    (window as unknown as Lectures).__volumes = mesures;
+    const proto = CanvasRenderingContext2D.prototype;
+    const dessiner = proto.fillText, effacer = proto.clearRect;
+    proto.clearRect = function (...args) {
+      mesures.delete(this.canvas);
+      return effacer.apply(this, args);
+    };
+    proto.fillText = function (...args) {
+      if (typeof args[0] === "string" && args[0].startsWith("Volume ")) mesures.set(this.canvas, args[0]);
+      return dessiner.apply(this, args);
     };
   });
-  const volumeAffiche = () => page.evaluate(() => {
-    const textes = (window as unknown as { __textes: string[] }).__textes;
-    const i = textes.lastIndexOf("Volume: ");
-    return i >= 0 ? textes[i + 1] : undefined;
-  });
+
+  // Déplacer le réticule entre deux bougies impose une nouvelle légende à
+  // chaque étape. Une ancienne valeur restée sur le canevas ne suffit pas.
+  const verifierVolumes = async (nombre: number) => {
+    for (const recul of [7, 0]) {
+      const instant = PREMIER_INITIAL + (LIMIT_INITIAL - 1 - recul) * MINUTE;
+      await expect.poll(() => page.evaluate(async ({ instant, nombre }) => {
+        const { getActiveChart } = await import("/src/chart/drawing.ts");
+        const { indicatorsStore } = await import("/src/store/indicators.ts");
+        const chart = getActiveChart();
+        const instance = indicatorsStore.getState().indicators.find(i => i.defId === "volume");
+        if (!chart || !instance || chart.getDataList().length !== nombre) return;
+        const panneau = chart.getDom("axiom_" + instance.instanceId, "main");
+        if (!panneau) return;
+        const { x } = chart.convertToPixel({ timestamp: instant }, { paneId: "candle_pane" });
+        chart.executeAction("onCrosshairChange", { x, y: 40, paneId: "candle_pane" });
+        const { __volumes } = window as unknown as Lectures;
+        return [...panneau.querySelectorAll("canvas")].map(c => __volumes.get(c)).find(Boolean);
+      }, { instant, nombre }), { timeout: 10_000 }).toBe(`Volume ${volume(instant)}`);
+    }
+  };
 
   await page.goto("/");
   await attendreCompte(page, LIMIT_INITIAL);
-  await expect.poll(volumeAffiche, { timeout: 10_000 }).toBeDefined();
-  const avant = await volumeAffiche();
+  await verifierVolumes(LIMIT_INITIAL);
 
   await page.getByRole("button", { name: /^Indicateurs/ }).click();
   await page.getByPlaceholder(/CVD, RVOL/).fill("Pivot Points Standard");
   await boutonPivotStandardCatalogue(page).click();
-  // Page 1 reçue, page 2 retenue : le buffer a grandi, le graphe attend la réapplication finale.
-  await expect.poll(async () => (await lireBougiesStore(page)).count, { timeout: 20_000 }).toBeGreaterThan(LIMIT_INITIAL);
-  await new Promise((r) => setTimeout(r, 500));
-  expect(await volumeAffiche()).toBe(avant);
-
+  // Page 1 reçue, page 2 retenue. Le store a grandi mais le graphe présente encore les 500 bougies.
+  try {
+    await expect.poll(() => pages, { timeout: 20_000 }).toBe(2);
+    expect((await lireBougiesStore(page)).count).toBeGreaterThan(LIMIT_INITIAL);
+    await verifierVolumes(LIMIT_INITIAL);
+  } finally {
+    reprendre();
+  }
   await attendreCompte(page, TOTAL_PIVOTS);
-  await new Promise((r) => setTimeout(r, 500));
-  expect(await volumeAffiche()).toBe(avant);
+  await verifierVolumes(TOTAL_PIVOTS);
 });
 
 test("limite Kraken visible (PARTIAL) après chargement", async ({ page }) => {
